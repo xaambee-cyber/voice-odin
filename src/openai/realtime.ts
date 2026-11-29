@@ -59,6 +59,7 @@ export const FUNCIONES_CON_ESPERA = new Set<string>([
   "cancelar_cita",
   "reagendar_cita",
   "solicitar_reserva",
+  "cobrar_codi",
 ]);
 
 // UNA sola frase de espera por situación. Se le pasa al modelo para que la diga
@@ -73,6 +74,8 @@ export function fraseEspera(nombre: string, args: any): string {
       return "Permíteme, reviso la agenda.";
     case "cancelar_cita":
       return "Permíteme, reviso tu cita.";
+    case "cobrar_codi":
+      return args?.forma === "link" ? "Va, te mando el link de pago." : "Va, te mando la solicitud de cobro a tu banco.";
     case "solicitar_reserva":
       // En la confirmación de pago NO se verifica disponibilidad → frase distinta,
       // para no decir "déjame verificar la disponibilidad" cuando ya hubo pago.
@@ -186,6 +189,10 @@ export class OpenAIRealtime implements MotorVoz {
   private funcionLentaArgs: any = null;
   private fillerActivo: boolean = false;
   private resultadoPendiente: { callId: string; resultado: any } | null = null;
+  /** Avisos del sistema esperando a que el agente pueda hablar (ver inyectarEvento). */
+  private eventosPendientes = 0;
+  private eventoTimer: ReturnType<typeof setTimeout> | null = null;
+  private clienteHablando = false;
   private esperaInterrumpida: boolean = false;
 
   // Debounce para agrupar la entrada del cliente en una sola respuesta. Se
@@ -488,6 +495,7 @@ export class OpenAIRealtime implements MotorVoz {
         break;
 
       case "input_audio_buffer.speech_started":
+        this.clienteHablando = true;
         // El cliente (vuelve a) hablar → reinicia el debounce para AGRUPAR todo lo
         // que diga en una sola respuesta (no contestar fragmento por fragmento).
         this.cancelarDebounceRespuesta();
@@ -509,6 +517,7 @@ export class OpenAIRealtime implements MotorVoz {
         break;
 
       case "input_audio_buffer.speech_stopped":
+        this.clienteHablando = false;
         // El cliente terminó (por ahora). Espera un poco por si sigue hablando y
         // recién entonces responde UNA sola vez con todo lo que dijo.
         this.esperandoTranscripcionHasta = Date.now() + ESPERA_TRANSCRIPCION_MS;
@@ -705,6 +714,35 @@ export class OpenAIRealtime implements MotorVoz {
     if (this.respondiendo) return; // otra respuesta sigue activa
     this.resultadoPendiente = null;
     this.crearRespuesta();
+  }
+
+  // Aviso externo en plena llamada ("el banco confirmó el pago"). Se mete al
+  // contexto como mensaje del SISTEMA de inmediato (eso es seguro en cualquier
+  // momento) y se habla en cuanto el agente esté libre. Si el cliente está
+  // hablando o ya hay una respuesta programada para él, NO se crea otra: esa
+  // respuesta ya verá el aviso en su contexto.
+  inyectarEvento(texto: string) {
+    if (!this.ws || !this.conectado) return;
+    this.ws.send(JSON.stringify({
+      type: "conversation.item.create",
+      item: { type: "message", role: "system", content: [{ type: "input_text", text: texto }] },
+    }));
+    console.log(`[REALTIME] Aviso del sistema inyectado: ${texto.slice(0, 120)}`);
+    this.eventosPendientes++;
+    this.intentarHablarEvento(Date.now() + 20_000);
+  }
+
+  private intentarHablarEvento(limite: number) {
+    if (this.eventoTimer) { clearTimeout(this.eventoTimer); this.eventoTimer = null; }
+    if (!this.eventosPendientes || !this.ws || !this.conectado) return;
+    if (this.clienteHablando || this.respuestaTimer) { this.eventosPendientes = 0; return; }
+    const ocupado = this.respondiendo || this.fillerActivo || !!this.funcionActual || !!this.funcionLentaPendiente || !!this.resultadoPendiente;
+    if (ocupado && Date.now() < limite) {
+      this.eventoTimer = setTimeout(() => this.intentarHablarEvento(limite), 250);
+      return;
+    }
+    this.eventosPendientes = 0;
+    if (!ocupado) this.crearRespuesta();
   }
 
   // Pide a la API que genere la respuesta hablada con el contexto actual.

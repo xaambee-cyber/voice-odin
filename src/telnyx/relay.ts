@@ -525,6 +525,26 @@ export class MotorRelayTelnyx implements MotorVoz {
     }, 1200);
   }
 
+  /**
+   * Aviso externo en plena llamada ("el banco confirmó el pago"). Espera a que
+   * termine el turno en curso (nunca corta al agente a media frase) y abre un
+   * turno INTERNO: el aviso entra al historial como contexto y Claude lo dice.
+   */
+  inyectarEvento(texto: string) {
+    if (this.cerrado || this.colgarPedido) return;
+    const previo = this.turnoVivo;
+    this.cadena = this.cadena.then(() => {
+      if (this.cerrado || this.colgarPedido) return;
+      // El cliente habló mientras tanto: su turno va primero y el aviso, justo
+      // después. Abrir el turno interno ahora abortaría el suyo.
+      if (this.turnoVivo !== previo) {
+        this.inyectarEvento(texto);
+        return;
+      }
+      this.iniciarTurno(texto, { interno: true });
+    });
+  }
+
   private iniciarTurno(texto: string, opts: { interno?: boolean; especulativo?: boolean }) {
     const anterior = this.turnoVivo;
     if (anterior) this.abortar(anterior);

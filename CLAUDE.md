@@ -262,3 +262,16 @@ npm run dev      # tsx watch — desarrollo local
 npm run build    # compila TypeScript a dist/
 npm start        # corre el build (producción, dentro del contenedor)
 ```
+
+
+## Cobros CoDi en plena llamada (Xambee Néctar, dic-2026)
+
+- Tool fija `cobrar_codi` (solo si `config-llamada` trae `cobrosCodi: true`): pega a Odin
+  `/api/voice/cobro-codi` con el `callerNumber` y el `callSid`. El monto lo pone Odin; la
+  tool no tiene campo de monto a propósito.
+- El "ya pagó" NO sale de la tool: Odin lo manda cuando el banco confirma a
+  `POST /api/eventos-llamada` (`{ callSid, texto }`, con `VOICE_SERVER_SECRET`). El registro
+  de llamadas vivas está en `src/pipeline/llamadas-vivas.ts`.
+- `MotorVoz.inyectarEvento(texto)`: OpenAI lo mete como mensaje `system` y habla en cuanto
+  queda libre (nunca encima del cliente); el relay de Telnyx abre un turno interno DESPUÉS
+  del turno en curso. Los textos empiezan con `[AVISO DEL SISTEMA, no lo leas literal]`.

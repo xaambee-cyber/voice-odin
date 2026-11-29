@@ -48,6 +48,7 @@ exports.buildSystemPrompt = buildSystemPrompt;
 exports.esSinCreditoOpenAI = esSinCreditoOpenAI;
 exports.esSinCreditoClaude = esSinCreditoClaude;
 const ws_1 = __importDefault(require("ws"));
+const llamadas_vivas_1 = require("./llamadas-vivas");
 const twilio_1 = __importDefault(require("twilio"));
 const realtime_1 = require("../openai/realtime");
 const config_1 = require("../utils/config");
@@ -619,6 +620,25 @@ function construirHerramientas(cfg, opts = {}) {
     // Y el ciclo de vida de lo YA creado. Va al final por la misma razón: son
     // datos que manda Odin, no una lista escrita aquí.
     herramientas.push(...herramientasDeCicloVida(cfg.operacionesCliente || []));
+    // Xambee Néctar: cobrar con CoDi SIN colgar. La solicitud va al número que
+    // llama (nunca a uno dictado) y el monto lo pone Odin desde su base. Las
+    // reglas van en la descripción y no en el prompt: solo existen si la tool
+    // existe, y así no se mueve el prefijo cacheado de nadie más.
+    if (cfg.cobrosCodi) {
+        herramientas.push({
+            type: "function",
+            name: "cobrar_codi",
+            description: "Manda una solicitud de cobro CoDi a la app del banco de quien llama, para que pague sin colgar. Úsala SOLO cuando el cliente ya aceptó pagar algo concreto: el pedido que acaba de hacer (créalo antes con crear_pedido), el anticipo de su cita o su reserva. El monto lo pone el sistema; tú nunca lo inventes. Después de usarla di lo que responda y espera: NUNCA digas que ya pagó hasta que llegue un mensaje que empiece con [AVISO DEL SISTEMA] diciendo que el banco lo confirmó; ese aviso es real y se lo dices con naturalidad, sin leer la etiqueta. Si el cliente dice que no le llegó o que su banco no tiene CoDi, vuelve a usarla con forma=link para mandarle un link de pago por WhatsApp. Nunca pidas NIP, contraseñas, códigos ni datos de tarjeta.",
+            parameters: {
+                type: "object",
+                properties: {
+                    tipo: { type: "string", enum: ["pedido", "cita", "reserva"], description: "Qué se cobra." },
+                    forma: { type: "string", enum: ["auto", "link"], description: "auto = solicitud a su banco; link = link de pago por WhatsApp." },
+                },
+                required: ["tipo"],
+            },
+        });
+    }
     if (!opts.silencioso) {
         console.log(`[PIPELINE] Herramientas cargadas: ${herramientas.map((h) => h.name).join(", ") || "(ninguna)"}`);
     }
@@ -2081,6 +2101,26 @@ class PipelineLlamada {
                             : `${textoOp} Díselo al cliente con esas palabras; NO le confirmes nada que el sistema no haya hecho.`,
                     };
                 }
+                case "cobrar_codi": {
+                    const resp = await fetch(`${odinUrl}/api/voice/cobro-codi`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", ...odinAuth() },
+                        body: JSON.stringify({
+                            negocioId,
+                            callerNumber: callerNumber || "",
+                            callSid: this.callSid,
+                            tipo: ["pedido", "cita", "reserva"].includes(args?.tipo) ? args.tipo : "pedido",
+                            forma: args?.forma === "link" ? "link" : "auto",
+                        }),
+                        // Odin espera a pey a lo más 4.5 s; esto deja margen bajo el corte de 8 s.
+                        signal: AbortSignal.timeout(7500),
+                    });
+                    const data = (await resp.json().catch(() => ({})));
+                    return {
+                        ok: data.ok === true,
+                        mensaje: data.mensaje || "No pude generar el cobro. El negocio te atiende directo para el pago.",
+                    };
+                }
                 case "colgar_llamada": {
                     // Esperar a que termine de hablar la despedida antes de colgar. El
                     // modelo ya la emitió antes de invocar la función.
@@ -2371,6 +2411,7 @@ class PipelineLlamada {
             return;
         }
         this.llamadaAutorizada = true;
+        (0, llamadas_vivas_1.registrarLlamadaViva)(this.callSid, this);
         this.negocioId = configActual.negocioId;
         this.configNegocio = { ...this.configNegocio, ...configActual };
         const vozRegistrada = this.numeroTwilio ? (0, registro_voz_1.obtenerVozPorNumero)(this.numeroTwilio) : null;
@@ -2540,10 +2581,18 @@ class PipelineLlamada {
         console.warn("[PIPELINE] WS cerrado sin evento stop → finalizando llamada igual");
         this.finalizarLlamada().catch((e) => console.error("[PIPELINE] Error finalizando por cierre de socket:", e));
     }
+    /** Aviso de Odin a esta llamada viva (p. ej. "el banco confirmó el pago"). */
+    inyectarEvento(texto) {
+        if (this.finalizada || !this.llamadaAutorizada || this.ws.readyState !== ws_1.default.OPEN)
+            return false;
+        this.realtime.inyectarEvento(texto);
+        return true;
+    }
     async finalizarLlamada() {
         if (this.finalizada)
             return;
         this.finalizada = true;
+        (0, llamadas_vivas_1.olvidarLlamadaViva)(this.callSid, this);
         this.detenerTecleo();
         this.detenerAmbiente();
         this.realtime.cerrar();

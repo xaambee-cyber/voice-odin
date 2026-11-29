@@ -37,6 +37,10 @@ export declare class OpenAIRealtime implements MotorVoz {
     private funcionLentaArgs;
     private fillerActivo;
     private resultadoPendiente;
+    /** Avisos del sistema esperando a que el agente pueda hablar (ver inyectarEvento). */
+    private eventosPendientes;
+    private eventoTimer;
+    private clienteHablando;
     private esperaInterrumpida;
     private respuestaTimer;
     private finHablaMs;
@@ -58,6 +62,8 @@ export declare class OpenAIRealtime implements MotorVoz {
     private handleMessage;
     private alResolverFuncion;
     private intentarHablarResultado;
+    inyectarEvento(texto: string): void;
+    private intentarHablarEvento;
     private crearRespuesta;
     private registrarLatencia;
     /** Mediana, promedio y máximo de los turnos de la llamada (ms). */

@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = __importDefault(require("express"));
+const llamadas_vivas_1 = require("./pipeline/llamadas-vivas");
 const crypto_1 = require("crypto");
 const http_1 = require("http");
 const ws_1 = require("ws");
@@ -174,6 +175,17 @@ app.get("/api/negocios", requireSecret, configurar_1.listarNegocios);
 app.post("/api/set-voz", requireSecret, registro_voz_1.setVozHandler);
 // "Llamarme para probar" del panel: el agente le marca al dueño.
 app.post("/api/llamada-prueba", requireSecret, llamada_prueba_1.iniciarLlamadaPrueba);
+// Xambee Néctar: Odin le avisa a una llamada VIVA que el banco confirmó (o no)
+// un cobro CoDi, y el agente lo dice sin que el cliente cuelgue.
+app.post("/api/eventos-llamada", requireSecret, (req, res) => {
+    const { callSid, texto } = (req.body ?? {});
+    if (typeof callSid !== "string" || typeof texto !== "string" || !texto.trim()) {
+        res.status(400).json({ entregado: false });
+        return;
+    }
+    const llamada = (0, llamadas_vivas_1.llamadaViva)(callSid);
+    res.json({ entregado: llamada ? llamada.inyectarEvento(texto.trim().slice(0, 800)) : false });
+});
 // preview-voz lo llama el browser del panel (no puede portar el secreto);
 // se protege con allowlist de voces + cache (costo acotado).
 app.get("/api/preview-voz", preview_voz_1.previewVoz);

@@ -135,6 +135,8 @@ export interface ConfigNegocio {
      *  vive en el bloque de contexto del final del prompt — nunca arriba, o se
      *  tira el caché del prefijo de todas las llamadas del negocio. */
     operacionesClienteResumen?: FilaOperacionClienteVoz[];
+    /** Xambee Néctar: el negocio cobra con CoDi. Registra la tool `cobrar_codi`. */
+    cobrosCodi?: boolean;
 }
 /** Un campo que el cliente PUEDE cambiar de una operación ya creada. Espejo de
  *  `CampoEditableCliente` en `Odin/app/lib/motores/operaciones-cliente.ts`. */
@@ -292,6 +294,8 @@ export declare class PipelineLlamada {
      *  transcripción, sin nombre, sin créditos). Ahora cualquier final llega a
      *  finalizarLlamada exactamente una vez. */
     finalizarPorCierreDeSocket(): void;
+    /** Aviso de Odin a esta llamada viva (p. ej. "el banco confirmó el pago"). */
+    inyectarEvento(texto: string): boolean;
     private finalizarLlamada;
 }
 export {};

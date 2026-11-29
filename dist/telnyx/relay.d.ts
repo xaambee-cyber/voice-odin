@@ -137,6 +137,12 @@ export declare class MotorRelayTelnyx implements MotorVoz {
     private alTextoFinal;
     private alInterrumpir;
     private alTecla;
+    /**
+     * Aviso externo en plena llamada ("el banco confirmó el pago"). Espera a que
+     * termine el turno en curso (nunca corta al agente a media frase) y abre un
+     * turno INTERNO: el aviso entra al historial como contexto y Claude lo dice.
+     */
+    inyectarEvento(texto: string): void;
     private iniciarTurno;
     /** El texto final confirmó lo que ya estábamos preparando: se suelta. */
     private confirmar;

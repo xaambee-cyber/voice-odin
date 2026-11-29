@@ -62,6 +62,12 @@ export interface MotorVoz {
   configurarSesion(prompt: string, tools?: HerramientaVoz[], voz?: string, velocidad?: number | null): void;
   enviarAudio(base64Audio: string): void;
   cancelarRespuesta(): void;
+  /**
+   * Un aviso que llega DESDE FUERA en plena llamada (p. ej. "el banco confirmó
+   * el pago"). Entra al contexto como mensaje del sistema y el agente lo dice
+   * en cuanto puede hablar sin pisar al cliente ni a sí mismo.
+   */
+  inyectarEvento(texto: string): void;
   cerrar(): void;
   resumenUso(): UsoMotor;
   resumenLatencia(): ResumenLatencia;
