@@ -140,7 +140,15 @@ export interface ConfigNegocio {
     nombre: string;
     atiendeTodosServicios: boolean;
     servicioIds: string[];
+    /** Días y horas en que trabaja, ya en palabras ("viernes de 10:00 a.m. a 11:30 a.m."). */
+    horario?: string;
   }>;
+  // El MISMO bloque de profesionales que lee el agente de WhatsApp (quién
+  // atiende, qué servicios da, qué días trabaja y las reglas para asignar),
+  // armado por Odin con `bloquePromptProfesionales` en modo voz. Viene armado a
+  // propósito: si cada canal redacta su versión, vuelven a decir cosas
+  // distintas. Sin él (Odin viejo) se usa la lista corta de abajo.
+  profesionalesTexto?: string | null;
   horarioDetallado?: HorarioDetallado[];
   citasCliente?: CitaCliente[];
   habilidadesActivas?: HabilidadesActivas;
@@ -1038,8 +1046,10 @@ export function buildSystemPrompt(
     const nombres = p.atiendeTodosServicios
       ? "todos los servicios"
       : p.servicioIds.map((id) => cfg.servicios?.find((s) => s.id === id)?.nombre).filter(Boolean).join(", ");
-    return `- ${p.nombre} — atiende ${nombres}`;
+    return `- ${p.nombre} — atiende ${nombres}${p.horario ? ` — trabaja: ${p.horario}` : ""}`;
   }).join("\n");
+  // Con el bloque completo de Odin, ése manda y la lista corta no se repite.
+  const bloqueProfesionales = agendaActiva ? (cfg.profesionalesTexto || "").trim() : "";
 
   // Un solo horario, el que usa la agenda. Antes iban el texto libre del dueño
   // ("Horario general") Y la tabla, y cuando no coincidían (Dentinova: 7 a 7
@@ -1191,7 +1201,7 @@ SALUDO INICIAL: tu PRIMER mensaje debe transmitir esto, dicho natural: "${cfg.sa
 DATOS DEL NEGOCIO (solo estos existen):
 ${horarioTexto ? `- Horario de atención: ${horarioTexto}\n` : ""}${cfg.direccion ? `- Dirección: ${cfg.direccion}\n` : ""}${cfg.telefono ? `- Teléfono: ${cfg.telefono}\n` : ""}
 ${cfg.conocimiento ? `BASE DE CONOCIMIENTO (esta es TODA la información que tienes, no existe más):\n${cfg.conocimiento}` : "NO TIENES BASE DE CONOCIMIENTO. No tienes información adicional sobre este negocio."}
-${catalogoTexto ? `\nCATÁLOGO DE SERVICIOS Y PRODUCTOS:\n${catalogoTexto}` : ""}${profesionalesTexto ? `\n\nPROFESIONALES (lista completa):\n${profesionalesTexto}\nSi el cliente pide a alguien, usa su nombre EXACTO en profesional y no se lo ofrezcas para un servicio que no atiende. Si no pide a nadie, omítelo: el sistema asigna a quien esté libre.` : ""}${habitacionesTexto ? `\n\nLUGARES Y HABITACIONES:\n${habitacionesTexto}\n(Llama a cada uno por su NOMBRE: puede ser terraza, salón o cabaña. Para reservar usa solicitar_reserva; solo su resultado dice si quedó confirmada o pendiente.${verificarDispReserva ? " Los [ID:...] son internos: nunca los digas." : ""})` : ""}${menuTexto ? `\n\nMENÚ:\n${menuTexto}\n(Di "platillos" o el nombre de cada uno, no "servicios".)` : ""}${productosTexto ? `\n\nPRODUCTOS:\n${productosTexto}` : ""}${metodosPagoTextoVoz ? `\n\nMÉTODOS DE PAGO (${modalidadPagoTextoVoz}):\n${metodosPagoTextoVoz}\n(Si preguntan cómo pagar, di los TIPOS hablados — "aceptamos transferencia y PayPal". Nunca dictes cuentas, CLABE ni links: se los mandas por WhatsApp.)` : ""}${(cfg.ubicacionUrl || cfg.direccion) ? `\n\nUBICACIÓN: si pide la dirección o cómo llegar, mándasela con enviar_ubicacion por WhatsApp a este número ("te la mando por WhatsApp ahorita"); nunca dictes el link.` : ""}
+${catalogoTexto ? `\nCATÁLOGO DE SERVICIOS Y PRODUCTOS:\n${catalogoTexto}` : ""}${profesionalesTexto && !bloqueProfesionales ? `\n\nPROFESIONALES (lista completa):\n${profesionalesTexto}\nSi el cliente pide a alguien, usa su nombre EXACTO en profesional y no se lo ofrezcas para un servicio que no atiende. Si no pide a nadie, omítelo: el sistema asigna a quien esté libre.` : ""}${habitacionesTexto ? `\n\nLUGARES Y HABITACIONES:\n${habitacionesTexto}\n(Llama a cada uno por su NOMBRE: puede ser terraza, salón o cabaña. Para reservar usa solicitar_reserva; solo su resultado dice si quedó confirmada o pendiente.${verificarDispReserva ? " Los [ID:...] son internos: nunca los digas." : ""})` : ""}${menuTexto ? `\n\nMENÚ:\n${menuTexto}\n(Di "platillos" o el nombre de cada uno, no "servicios".)` : ""}${productosTexto ? `\n\nPRODUCTOS:\n${productosTexto}` : ""}${metodosPagoTextoVoz ? `\n\nMÉTODOS DE PAGO (${modalidadPagoTextoVoz}):\n${metodosPagoTextoVoz}\n(Si preguntan cómo pagar, di los TIPOS hablados — "aceptamos transferencia y PayPal". Nunca dictes cuentas, CLABE ni links: se los mandas por WhatsApp.)` : ""}${(cfg.ubicacionUrl || cfg.direccion) ? `\n\nUBICACIÓN: si pide la dirección o cómo llegar, mándasela con enviar_ubicacion por WhatsApp a este número ("te la mando por WhatsApp ahorita"); nunca dictes el link.` : ""}
 
 LO QUE PUEDES HACER POR TELÉFONO: ${capacidadesTexto(cfg, herramientas)}. Si te piden otra cosa, dilo con honestidad${escalamientoActivo ? " y ofrece pasarlo con una persona" : ""}.
 
@@ -1205,7 +1215,7 @@ ${agendaActiva ? `
 === AGENDA DE CITAS ===
 SERVICIOS PARA CITAS (el [ID:...] va en las funciones; nunca lo digas):
 ${serviciosAgendaTexto || "No hay servicios configurados"}
-
+${bloqueProfesionales ? `${bloqueProfesionales}\n` : ""}
 HORARIOS LIBRES: nunca los inventes ni los deduzcas del horario de atención (no sabes qué está ocupado).
 - Pregunta abierta ("¿qué horarios tienes?", "¿tienes espacio el jueves?", "dame otro horario") → consultar_disponibilidad con servicio y día, y di su "mensaje" tal cual. Si no sabes el servicio, pregúntalo primero.
 - Hora concreta ("el jueves a las 4", "esa de las 11") → NO consultes: agenda (o reagenda) directo. Si está ocupada o fuera de horario, la función te da las opciones: ofrécelas tal cual.
@@ -1866,6 +1876,8 @@ export class PipelineLlamada {
             mensajeWhatsappEnviado?: boolean;
             estado?: string;
             requiereConfirmacion?: boolean;
+            /** Con quién quedó (multi-profesional). */
+            profesional?: string | null;
           };
           if (!resp.ok) {
             // 400 FALTAN_CAMPOS: faltó un dato obligatorio del servicio. El
@@ -1917,7 +1929,9 @@ export class PipelineLlamada {
               ),
             };
           }
-          const detalle = fechaHoraNatural(args.fechaInicio);
+          // "con Diana Mariel" cuando el negocio tiene profesionales: es lo que
+          // WhatsApp dice al confirmar y lo que el cliente necesita saber.
+          const detalle = `${fechaHoraNatural(args.fechaInicio)}${data.profesional ? ` con ${data.profesional}` : ""}`;
           return data.requiereConfirmacion
             ? { ok: true, citaId: aliasNueva, mensaje: `Tu solicitud de cita para ${detalle} quedó registrada, pero todavía está pendiente de confirmación del negocio. Te avisaremos por WhatsApp cuando respondan. ¿Algo más?` }
             : { ok: true, citaId: aliasNueva, mensaje: `Tu cita quedó confirmada para ${detalle}. ¿Hay algo más en lo que te pueda ayudar?` };
@@ -1964,6 +1978,7 @@ export class PipelineLlamada {
             slotsDisponibles?: string[];      // legacy: NO usar al hablar
             recomendaciones?: Recomendaciones;
             ventanasLibres?: VentanaLibre[];
+            profesional?: string | null;
           };
           if (!resp.ok) {
             if (resp.status === 409 || data.recomendaciones || data.ventanasLibres || data.slotsDisponibles) {
@@ -1977,7 +1992,7 @@ export class PipelineLlamada {
           return {
             ok: true,
             mensaje: args.fechaInicio
-              ? `Listo, tu cita quedó cambiada para ${fechaHoraNatural(args.fechaInicio)}. ¿Algo más?`
+              ? `Listo, tu cita quedó cambiada para ${fechaHoraNatural(args.fechaInicio)}${data.profesional ? ` con ${data.profesional}` : ""}. ¿Algo más?`
               : "Tu cita ha sido actualizada. ¿Hay algo más en lo que te pueda ayudar?",
           };
         }

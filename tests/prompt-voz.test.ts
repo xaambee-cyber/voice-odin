@@ -127,3 +127,39 @@ test("OpenAI sin crédito se reconoce en cada forma en que llega (y un rate limi
   assert.ok(esSinCreditoOpenAI("WS cerrado antes de session.created (code 1013 insufficient_quota.credit_balance_exhausted)"));
   assert.ok(!esSinCreditoOpenAI('{"type":"rate_limit_exceeded"}'));
 });
+
+// Lexmente, 2-dic-2026: por teléfono el agente sabía nombres y servicios pero
+// ningún horario, y ofrecía días en que nadie de esa especialidad trabaja.
+const BLOQUE_ODIN = `QUIÉNES ATIENDEN — este negocio tiene varios profesionales:
+- Diana — atiende únicamente: Psicología organizacional — trabaja: viernes de 10:00 a.m. a 11:30 a.m.
+
+QUIÉN DA CADA SERVICIO Y QUÉ DÍAS TRABAJA:
+- Psicología organizacional: Diana (viernes de 10:00 a.m. a 11:30 a.m.)`;
+
+test("el bloque de profesionales de Odin entra en la agenda, sin duplicar la lista corta", () => {
+  const prompt = buildSystemPrompt(consultorio({
+    profesionales: [{ id: "r1", nombre: "Diana", atiendeTodosServicios: false, servicioIds: [UUID_CONSULTA], horario: "viernes de 10:00 a.m. a 11:30 a.m." }],
+    profesionalesTexto: BLOQUE_ODIN,
+  }));
+  const agenda = prompt.slice(prompt.indexOf("=== AGENDA DE CITAS ==="));
+  assert.ok(agenda.includes("QUIÉN DA CADA SERVICIO Y QUÉ DÍAS TRABAJA"));
+  assert.ok(agenda.includes("Psicología organizacional: Diana (viernes de 10:00 a.m. a 11:30 a.m.)"));
+  assert.ok(!prompt.includes("PROFESIONALES (lista completa)"));
+});
+
+test("con un Odin viejo queda la lista corta, ahora con el horario si viene", () => {
+  const prompt = buildSystemPrompt(consultorio({
+    profesionales: [{ id: "r1", nombre: "Diana", atiendeTodosServicios: false, servicioIds: [UUID_CONSULTA], horario: "viernes de 10:00 a.m. a 11:30 a.m." }],
+  }));
+  assert.ok(prompt.includes("PROFESIONALES (lista completa)"));
+  assert.ok(prompt.includes("- Diana — atiende Consulta Diagnóstica — trabaja: viernes de 10:00 a.m. a 11:30 a.m."));
+});
+
+test("sin agenda encendida el bloque de profesionales no viaja", () => {
+  const prompt = buildSystemPrompt(consultorio({
+    habilidadesActivas: { agenda_citas: false, escalamiento: true, aprendizaje: true },
+    habilidades: "escalamiento",
+    profesionalesTexto: BLOQUE_ODIN,
+  }));
+  assert.ok(!prompt.includes("QUIÉN DA CADA SERVICIO"));
+});

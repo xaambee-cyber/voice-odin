@@ -54,6 +54,18 @@ solo el servidor de llamadas.
    el mismo módulo que usa WhatsApp. Este repo solo declara la tool y repite el
    `texto` que devuelve la respuesta.
 
+## Profesionales: el bloque viene armado de Odin (dic-2026)
+
+`config-llamada` manda `profesionalesTexto`: el MISMO bloque que lee el agente
+de WhatsApp (quién atiende, qué servicios da, qué días y horas trabaja, quién da
+cada servicio y las reglas para asignar), armado en Odin con
+`bloquePromptProfesionales(..., { canal: "voz" })`. Va dentro de la sección de
+AGENDA y reemplaza la lista corta de `profesionales`, que queda solo para un
+Odin viejo. **No lo redactes aquí**: antes la llamada solo sabía nombres y
+servicios, no conocía ningún horario y ofrecía días en que nadie de esa
+especialidad trabaja (Lexmente, 2-dic-2026). Al confirmar o mover una cita,
+Odin devuelve `profesional` y la voz dice "con quién" quedó, como WhatsApp.
+
 ## Dos proveedores de telefonía: Twilio y Telnyx (nov-2026)
 
 Twilio sigue siendo el de siempre y **no se tocó**: `/twiml`, `/ws`,

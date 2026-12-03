@@ -83,7 +83,10 @@ export interface ConfigNegocio {
         nombre: string;
         atiendeTodosServicios: boolean;
         servicioIds: string[];
+        /** Días y horas en que trabaja, ya en palabras ("viernes de 10:00 a.m. a 11:30 a.m."). */
+        horario?: string;
     }>;
+    profesionalesTexto?: string | null;
     horarioDetallado?: HorarioDetallado[];
     citasCliente?: CitaCliente[];
     habilidadesActivas?: HabilidadesActivas;
