@@ -140,6 +140,27 @@ export interface ConfigNegocio {
     operacionesClienteResumen?: FilaOperacionClienteVoz[];
     /** Xambee Néctar: el negocio cobra con CoDi. Registra la tool `cobrar_codi`. */
     cobrosCodi?: boolean;
+    /** Cómo cobra (lo decidió el dueño en "Tu número cobra"). Solo viene si cobra. */
+    cobroCodi?: {
+        momento?: "al_cerrar" | "si_lo_pide";
+        alEntregar?: boolean;
+    };
+    /** La llamada la hizo el agente para cobrar una cuenta pendiente. */
+    llamadaSaliente?: LlamadaSalienteVoz | null;
+    /** Lo que este número hizo en WhatsApp, Instagram, Messenger u otras llamadas. */
+    memoriaCliente?: string;
+}
+/** "Llamar y cobrar": lo que Odin firmó al pedir la llamada. */
+export interface LlamadaSalienteVoz {
+    proposito: "cobro";
+    /** Opaco: se devuelve tal cual en `cobrar_codi`. */
+    token: string;
+    pagado: boolean;
+    clienteNombre: string | null;
+    concepto: string;
+    montoTexto: string;
+    fecha: string;
+    entregado: boolean;
 }
 /** Un campo que el cliente PUEDE cambiar de una operación ya creada. Espejo de
  *  `CampoEditableCliente` en `Odin/app/lib/motores/operaciones-cliente.ts`. */
@@ -217,12 +238,25 @@ export declare function buildSystemPrompt(cfg: ConfigNegocio, contextoExtra?: {
 export declare function esSinCreditoOpenAI(texto: unknown): boolean;
 /** Anthropic sin crédito (motor de Telnyx: piensa Claude). */
 export declare function esSinCreditoClaude(texto: unknown): boolean;
+/** Cuándo se pregunta a Odin por un cobro que el banco no ha confirmado. */
+export declare const VIGILANCIA_COBRO_MS: number[];
+/** Avisos tras los cuales ya no hay nada que vigilar. */
+export declare const TERMINALES_COBRO: Set<string>;
+export declare function pesosEnVozCentavos(centavos: number | undefined): string;
+export declare function textoPagadoVigilante(montoCentavos: number | undefined): string;
+export declare function textoCobroSinConfirmar(vuelta: number, riel: string | null): string;
 /** Opciones de la llamada que no vienen del proveedor. */
 export interface OpcionesLlamada {
     /** "relay" = motor de Telnyx (sus voces + Claude). Default: OpenAI Realtime. */
     motor?: TipoMotor;
     /** Llamada de prueba que el dueño lanzó desde el panel. */
     prueba?: boolean;
+    /**
+     * Llamada que cobra lo pendiente ("Llamar y cobrar" del panel): el token que
+     * firmó Odin con negocio, pedido y destino. Odin lo vuelve a verificar en
+     * config-llamada y en cada cobro: aquí solo viaja.
+     */
+    cobro?: string;
 }
 export declare class PipelineLlamada {
     private ws;
@@ -246,6 +280,14 @@ export declare class PipelineLlamada {
     private turnos;
     private nombreCliente;
     private llamadaAutorizada;
+    /** Token de la llamada que cobra lo pendiente (vacío en una normal). */
+    private cobroToken;
+    /** El pedido que se registró en ESTA llamada: "cóbramelo" cobra ese y no otro. */
+    private ultimoPedidoId;
+    /** Avisos de Odin ya dichos (`cobroId:tipo`): Néctar puede repetir un aviso. */
+    private eventosDichos;
+    /** Revisiones programadas de cada cobro vivo (ver vigilarCobro). */
+    private vigilantesCobro;
     private tecleoTimer;
     private tecleoDesde;
     private tecleoIdx;
@@ -297,8 +339,29 @@ export declare class PipelineLlamada {
      *  transcripción, sin nombre, sin créditos). Ahora cualquier final llega a
      *  finalizarLlamada exactamente una vez. */
     finalizarPorCierreDeSocket(): void;
-    /** Aviso de Odin a esta llamada viva (p. ej. "el banco confirmó el pago"). */
-    inyectarEvento(texto: string): boolean;
+    /**
+     * Aviso de Odin a esta llamada viva (p. ej. "el banco confirmó el pago").
+     * Con `cobroId` + `tipo`, cada aviso se dice UNA vez: Néctar reintenta sus
+     * webhooks y el vigilante puede enterarse del pago antes que el webhook. Un
+     * repetido responde `true` (ya se le dijo) para que Odin no lo mande además
+     * por WhatsApp.
+     */
+    inyectarEvento(texto: string, evento?: {
+        cobroId?: string;
+        tipo?: string;
+    }): boolean;
+    /**
+     * El "¿ya te llegó?" del cobro. El banco avisa solo (webhook → Odin →
+     * /api/eventos-llamada), pero si ese aviso se pierde la llamada no puede
+     * quedarse muda: a los 40 s y a los 2 min se le pregunta a Odin cómo va (Odin
+     * a su vez le pregunta a Néctar). Pagado → se dice. Sigue vivo → el agente
+     * recibe una guía para preguntarle al cliente sin presionarlo, y la segunda
+     * vez para dejarlo ir: el cobro sigue válido después de colgar y el aviso
+     * le llega por WhatsApp.
+     */
+    private vigilarCobro;
+    private dejarDeVigilar;
+    private revisarCobro;
     private finalizarLlamada;
 }
 export {};

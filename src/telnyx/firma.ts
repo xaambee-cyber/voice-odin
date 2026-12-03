@@ -90,7 +90,8 @@ export function tokenStreamValido(
 // se llama) con caducidad: nadie puede abrir un agente contra otro número ni
 // reusar la URL después.
 
-export type DatosSaliente = { n: string; c: string };
+/** `k`: token de "Llamar y cobrar" (lo firmó Odin; viaja tal cual). Sin `k` es de prueba. */
+export type DatosSaliente = { n: string; c: string; k?: string };
 
 const VIDA_SALIENTE_MS = 10 * 60_000;
 
@@ -100,7 +101,13 @@ export function firmarSaliente(
   secreto = secretoStream(),
 ): { pr: string; t: string } {
   const pr = Buffer.from(
-    JSON.stringify({ n: datos.n, c: datos.c, e: ahoraMs + VIDA_SALIENTE_MS, x: crypto.randomBytes(6).toString("hex") }),
+    JSON.stringify({
+      n: datos.n,
+      c: datos.c,
+      ...(datos.k ? { k: datos.k } : {}),
+      e: ahoraMs + VIDA_SALIENTE_MS,
+      x: crypto.randomBytes(6).toString("hex"),
+    }),
     "utf8",
   ).toString("base64url");
   return { pr, t: tokenStream(`pr:${pr}`, secreto) };
@@ -117,7 +124,7 @@ export function leerSaliente(
     const d = JSON.parse(Buffer.from(pr, "base64url").toString("utf8"));
     if (typeof d?.n !== "string" || typeof d?.c !== "string" || typeof d?.e !== "number") return null;
     if (d.e < ahoraMs) return null;
-    return { n: d.n, c: d.c };
+    return typeof d.k === "string" && d.k ? { n: d.n, c: d.c, k: d.k } : { n: d.n, c: d.c };
   } catch {
     return null;
   }

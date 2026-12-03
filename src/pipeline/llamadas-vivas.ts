@@ -5,7 +5,8 @@
 // Un solo proceso atiende todas las llamadas, así que basta un Map en memoria.
 
 export interface LlamadaViva {
-  inyectarEvento(texto: string): boolean;
+  /** `evento` (cobroId + tipo) evita decir dos veces el mismo aviso. */
+  inyectarEvento(texto: string, evento?: { cobroId?: string; tipo?: string }): boolean;
 }
 
 const vivas = new Map<string, LlamadaViva>();

@@ -73,7 +73,11 @@ export function handleIncomingCall(req: Request, res: Response) {
  * URL de respaldo va completa (no hay webhook del cual colgar una relativa) y
  * el parámetro `prueba` le dice al pipeline que es de prueba.
  */
-export function twimlLlamadaSaliente(opts: { numeroTwilio: string; callerNumber: string; base: string }): string {
+export function twimlLlamadaSaliente(opts: { numeroTwilio: string; callerNumber: string; base: string; cobro?: string }): string {
+  // La de cobro NO es de prueba: se guarda y se cobra como cualquier llamada.
+  const extra = opts.cobro
+    ? `<Parameter name="cobro" value="${escapeXml(opts.cobro)}" />`
+    : `<Parameter name="prueba" value="1" />`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
   <Connect action="${escapeXml(opts.base)}/twiml-fallback" method="POST">
@@ -82,7 +86,7 @@ export function twimlLlamadaSaliente(opts: { numeroTwilio: string; callerNumber:
       <Parameter name="numeroTwilio" value="${escapeXml(opts.numeroTwilio)}" />
       <Parameter name="callerNumber" value="${escapeXml(opts.callerNumber)}" />
       <Parameter name="forwardedFrom" value="" />
-      <Parameter name="prueba" value="1" />
+      ${extra}
     </Stream>
   </Connect>
   <Hangup/>

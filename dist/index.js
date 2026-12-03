@@ -175,16 +175,22 @@ app.get("/api/negocios", requireSecret, configurar_1.listarNegocios);
 app.post("/api/set-voz", requireSecret, registro_voz_1.setVozHandler);
 // "Llamarme para probar" del panel: el agente le marca al dueño.
 app.post("/api/llamada-prueba", requireSecret, llamada_prueba_1.iniciarLlamadaPrueba);
+// "Llamar y cobrar" del panel: el agente le marca a un cliente con una cuenta
+// pendiente y le cobra con CoDi en la misma llamada. Qué y a quién lo firma Odin.
+app.post("/api/llamada-cobro", requireSecret, llamada_prueba_1.iniciarLlamadaCobro);
 // Xambee Néctar: Odin le avisa a una llamada VIVA que el banco confirmó (o no)
 // un cobro CoDi, y el agente lo dice sin que el cliente cuelgue.
 app.post("/api/eventos-llamada", requireSecret, (req, res) => {
-    const { callSid, texto } = (req.body ?? {});
+    const { callSid, texto, cobroId, tipo } = (req.body ?? {});
     if (typeof callSid !== "string" || typeof texto !== "string" || !texto.trim()) {
         res.status(400).json({ entregado: false });
         return;
     }
+    const evento = typeof cobroId === "string" && typeof tipo === "string"
+        ? { cobroId: cobroId.slice(0, 80), tipo: tipo.slice(0, 40) }
+        : undefined;
     const llamada = (0, llamadas_vivas_1.llamadaViva)(callSid);
-    res.json({ entregado: llamada ? llamada.inyectarEvento(texto.trim().slice(0, 800)) : false });
+    res.json({ entregado: llamada ? llamada.inyectarEvento(texto.trim().slice(0, 800), evento) : false });
 });
 // preview-voz lo llama el browser del panel (no puede portar el secreto);
 // se protege con allowlist de voces + cache (costo acotado).
@@ -256,9 +262,10 @@ wss.on("connection", (ws) => {
                 const callerNumber = String(params.callerNumber || "");
                 const forwardedFrom = String(params.forwardedFrom || "");
                 const prueba = String(params.prueba || "") === "1";
+                const cobro = typeof params.cobro === "string" ? params.cobro : "";
                 const configNegocio = (0, configurar_1.obtenerConfig)(negocioId || "default");
                 console.log(`[WS] Llamada ${callSid} → negocioId: ${negocioId || "(lookup)"}, numeroTwilio: ${numeroTwilio || "?"}, caller: ${callerNumber || "desconocido"}${forwardedFrom ? `, forwardedFrom: ${forwardedFrom}` : ""}`);
-                pipeline = new llamada_1.PipelineLlamada(ws, negocioId, configNegocio, callerNumber, numeroTwilio, callSid, forwardedFrom, "twilio", { prueba });
+                pipeline = new llamada_1.PipelineLlamada(ws, negocioId, configNegocio, callerNumber, numeroTwilio, callSid, forwardedFrom, "twilio", { prueba, cobro });
                 // Registrar el streamSid ANTES de conectar a OpenAI para que el saludo no se descarte
                 pipeline.recibirMensajeTwilio(mensaje);
                 await pipeline.iniciar();
@@ -319,7 +326,7 @@ wssTelnyx.on("connection", (ws, req) => {
                 const callerNumber = datos ? datos.c : (0, eventos_1.numeroLlamante)(st.from);
                 const forwardedFrom = datos?.f || "";
                 console.log(`[WS-TELNYX] Llamada ${ccid} → numero: ${numero || "?"}, caller: ${callerNumber || "desconocido"}${forwardedFrom ? `, forwardedFrom: ${forwardedFrom}` : ""}`);
-                pipeline = new llamada_1.PipelineLlamada(ws, "", (0, configurar_1.obtenerConfig)("default"), callerNumber, numero, ccid, forwardedFrom, "telnyx", { prueba: !!acceso.saliente });
+                pipeline = new llamada_1.PipelineLlamada(ws, "", (0, configurar_1.obtenerConfig)("default"), callerNumber, numero, ccid, forwardedFrom, "telnyx", { prueba: !!acceso.saliente && !acceso.saliente.k, cobro: acceso.saliente?.k });
                 pipeline.recibirMensajeTelnyx(mensaje);
                 await pipeline.iniciar();
                 return;
@@ -368,8 +375,8 @@ wssRelay.on("connection", (ws, req) => {
                 const numero = acceso.saliente?.n || (0, eventos_1.normalizarE164)(p.n || mensaje.to);
                 const callerNumber = acceso.saliente?.c ?? (typeof p.c === "string" ? p.c : (0, eventos_1.numeroLlamante)(mensaje.from));
                 const forwardedFrom = acceso.saliente ? "" : String(p.f || "");
-                console.log(`[RELAY] Llamada ${ccid} → numero: ${numero || "?"}, caller: ${callerNumber || "desconocido"}${forwardedFrom ? `, forwardedFrom: ${forwardedFrom}` : ""}${acceso.saliente ? " (PRUEBA)" : ""}`);
-                pipeline = new llamada_1.PipelineLlamada(ws, "", (0, configurar_1.obtenerConfig)("default"), callerNumber, numero, ccid, forwardedFrom, "telnyx", { motor: "relay", prueba: !!acceso.saliente });
+                console.log(`[RELAY] Llamada ${ccid} → numero: ${numero || "?"}, caller: ${callerNumber || "desconocido"}${forwardedFrom ? `, forwardedFrom: ${forwardedFrom}` : ""}${acceso.saliente ? (acceso.saliente.k ? " (COBRO)" : " (PRUEBA)") : ""}`);
+                pipeline = new llamada_1.PipelineLlamada(ws, "", (0, configurar_1.obtenerConfig)("default"), callerNumber, numero, ccid, forwardedFrom, "telnyx", { motor: "relay", prueba: !!acceso.saliente && !acceso.saliente.k, cobro: acceso.saliente?.k });
                 await pipeline.iniciar();
                 return;
             }

@@ -67,6 +67,7 @@ export function parametrosRelay(datos: DatosSaliente & { f?: string; prueba?: bo
     c: datos.c,
     f: datos.f || "",
     ...(datos.prueba ? { prueba: "1" } : {}),
+    ...(datos.k ? { cobro: datos.k } : {}),
   };
 }
 

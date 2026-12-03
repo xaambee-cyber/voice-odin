@@ -230,6 +230,25 @@ export interface ConfigNegocio {
   operacionesClienteResumen?: FilaOperacionClienteVoz[];
   /** Xambee Néctar: el negocio cobra con CoDi. Registra la tool `cobrar_codi`. */
   cobrosCodi?: boolean;
+  /** Cómo cobra (lo decidió el dueño en "Tu número cobra"). Solo viene si cobra. */
+  cobroCodi?: { momento?: "al_cerrar" | "si_lo_pide"; alEntregar?: boolean };
+  /** La llamada la hizo el agente para cobrar una cuenta pendiente. */
+  llamadaSaliente?: LlamadaSalienteVoz | null;
+  /** Lo que este número hizo en WhatsApp, Instagram, Messenger u otras llamadas. */
+  memoriaCliente?: string;
+}
+
+/** "Llamar y cobrar": lo que Odin firmó al pedir la llamada. */
+export interface LlamadaSalienteVoz {
+  proposito: "cobro";
+  /** Opaco: se devuelve tal cual en `cobrar_codi`. */
+  token: string;
+  pagado: boolean;
+  clienteNombre: string | null;
+  concepto: string;
+  montoTexto: string;
+  fecha: string;
+  entregado: boolean;
 }
 
 /** Un campo que el cliente PUEDE cambiar de una operación ya creada. Espejo de
@@ -877,19 +896,27 @@ export function construirHerramientas(cfg: ConfigNegocio, opts: { silencioso?: b
 
   // Xambee Néctar: cobrar con CoDi SIN colgar. La solicitud va al número que
   // llama (nunca a uno dictado) y el monto lo pone Odin desde su base. Las
-  // reglas van en la descripción y no en el prompt: solo existen si la tool
-  // existe, y así no se mueve el prefijo cacheado de nadie más.
+  // reglas (cuándo ofrecerlo, qué hacer si no llega, quién eres) viven en el
+  // bloque COBRAR CON CODI del prompt, que solo existe si la tool existe.
   if (cfg.cobrosCodi) {
+    const enCobranza = !!cfg.llamadaSaliente;
     herramientas.push({
       type: "function",
       name: "cobrar_codi",
-      description:
-        "Manda una solicitud de cobro CoDi a la app del banco de quien llama, para que pague sin colgar. Úsala SOLO cuando el cliente ya aceptó pagar algo concreto: el pedido que acaba de hacer (créalo antes con crear_pedido), el anticipo de su cita o su reserva. El monto lo pone el sistema; tú nunca lo inventes. Después de usarla di lo que responda y espera: NUNCA digas que ya pagó hasta que llegue un mensaje que empiece con [AVISO DEL SISTEMA] diciendo que el banco lo confirmó; ese aviso es real y se lo dices con naturalidad, sin leer la etiqueta. Si el cliente dice que no le llegó o que su banco no tiene CoDi, vuelve a usarla con forma=link para mandarle un link de pago por WhatsApp. Nunca pidas NIP, contraseñas, códigos ni datos de tarjeta.",
+      description: enCobranza
+        ? "Manda el cobro de la cuenta pendiente por la que llamaste (el sistema ya sabe cuál y cuánto) a la app del banco de esta persona; con forma=link le llega un link de pago por WhatsApp para pagar ahora o después. Úsala solo cuando acepte pagar. Sigue las reglas de COBRAR CON CODI."
+        : "Manda el cobro CoDi a la app del banco de quien llama, para que pague sin colgar; con forma=link le llega por WhatsApp un link para pagar con CoDi o tarjeta, ahora o después. Úsala solo cuando el cliente ya aceptó pagar algo concreto. El monto lo pone el sistema. Sigue las reglas de COBRAR CON CODI.",
       parameters: {
         type: "object",
         properties: {
-          tipo: { type: "string", enum: ["pedido", "cita", "reserva"], description: "Qué se cobra." },
-          forma: { type: "string", enum: ["auto", "link"], description: "auto = solicitud a su banco; link = link de pago por WhatsApp." },
+          tipo: {
+            type: "string",
+            enum: ["pedido", "cita", "reserva", "servicio"],
+            description: "pedido = el que acaba de registrar (créalo antes con crear_pedido); cita = el anticipo o pago de su cita; reserva = su reserva; servicio = un producto suelto del catálogo (con servicioId).",
+          },
+          servicioId: { type: "string", description: "Solo con tipo=servicio: el ID EXACTO del catálogo." },
+          cantidad: { type: "number", description: "Solo con tipo=servicio: cuántos (entero ≥ 1)." },
+          forma: { type: "string", enum: ["auto", "link"], description: "auto = aviso de cobro a su banco; link = link de pago por WhatsApp a este número." },
         },
         required: ["tipo"],
       },
@@ -1179,6 +1206,72 @@ CÓMO LLEGÓ: el cliente marcó a "${r.etiqueta}" y se desvió hacia ti porque a
   const temas = (cfg.temasTransferencia || []).filter((t) => typeof t === "string" && t.trim());
   const temasTexto = temas.length > 0 ? temas.map((t) => `- "${t}"`).join("\n") : null;
 
+  // ── COBRAR CON CODI (Xambee: tu número cobra) ────────────────────────────
+  // Estable por negocio: depende de cómo el dueño configuró el cobro. Cubre lo
+  // que en una llamada sale mal de verdad: el banco sin CoDi, el aviso que no
+  // llega, la persona mayor que no sabe qué es, el "¿esto es seguro?", el "ya
+  // pagué" sin confirmación y el que pagó dos veces. Lo que es de ESTA llamada
+  // (la cobranza, la memoria del cliente) va abajo, en el contexto.
+  const bloqueCobroCodi = (() => {
+    if (!cfg.cobrosCodi) return "";
+    const momento = cfg.cobroCodi?.momento === "si_lo_pide" ? "si_lo_pide" : "al_cerrar";
+    const alEntregar = cfg.cobroCodi?.alEntregar !== false;
+    const cuando = momento === "al_cerrar"
+      ? `En cuanto un pedido quede registrado (o una cita con anticipo), ofrécele pagarlo ya, en una frase: "¿Quieres pagarlo de una vez? Te mando el cobro a la app de tu banco y no tienes que tener cambio."`
+      : "No lo ofrezcas por tu cuenta: úsalo solo si el cliente quiere pagar ya o pregunta cómo pagar.";
+    const siNo = alEntregar
+      ? "Si prefiere pagar al recibir, perfecto: no insistas."
+      : "En este negocio lo que se pide por teléfono se paga antes: si no puede ahora, dile con amabilidad que sale en cuanto se pague y ofrécele el link por WhatsApp.";
+    return `
+=== COBRAR CON CODI (sin colgar) ===
+Puedes cobrar con CoDi: al cliente le llega un aviso de cobro en la app de SU banco, con el nombre de ${cfg.nombreNegocio} y el monto, y lo aprueba con su huella. El dinero llega directo a la cuenta del negocio.
+CUÁNDO: ${cuando} ${siNo}
+CÓMO:
+1. Con su sí, llama a cobrar_codi y di su "mensaje" tal cual. El monto lo pone el sistema; nunca lo inventes ni lo cambies.
+2. Guíalo con calma: que abra la app de su banco; el aviso dice CoDi o Cobro Digital; que lo apruebe. Si suena mayor o confundido, paso a paso y espera en silencio mientras lo hace.
+3. NUNCA digas que ya pagó hasta recibir un [AVISO DEL SISTEMA] que diga que el banco lo confirmó. Ese aviso es real: díselo con alegría, sin leer la etiqueta.
+SI ALGO FALLA:
+- "No me llegó", "mi banco no tiene eso", "no tengo app del banco" o "no sé hacerlo" → cobrar_codi con forma=link: le llega por WhatsApp a este número un link para pagar con CoDi o tarjeta, ahora o después.
+- "¿Esto es seguro?" o "¿quién eres?" → eres el asistente virtual de ${cfg.nombreNegocio}; el aviso lo manda SU banco con el nombre del negocio, y nunca le vas a pedir NIP, contraseñas, códigos ni datos de tarjeta.
+- Si pide que le dictes una cuenta o una CLABE: no dictes nada; el link por WhatsApp sirve para eso.
+- Si quiere que el cobro le llegue a OTRO celular (el de su hija, por ejemplo): por teléfono solo puedes mandarlo a este número; ofrécele el link por WhatsApp para que lo reenvíe.
+- "Ya pagué" sin aviso del sistema → "En cuanto tu banco lo confirme me llega el aviso; dame unos segundos." Nunca lo des por hecho.
+- Si pagó dos veces: el primer pago es el bueno y el negocio le devuelve el otro.
+- Si no quiere pagar o se tiene que ir, está bien: puede pagar después con el link. Nunca lo presiones ni lo retengas en la línea.
+`;
+  })();
+
+  // ── LA LLAMADA LA HICISTE TÚ (cobrar lo pendiente) ─────────────────────────
+  // Va en el CONTEXTO (es de esta llamada) y reemplaza el saludo de siempre.
+  const bloqueLlamadaSaliente = (() => {
+    const s = cfg.llamadaSaliente;
+    if (!s || s.proposito !== "cobro") return "";
+    const quien = s.clienteNombre ? s.clienteNombre.trim().split(/\s+/)[0] : "";
+    if (s.pagado) {
+      return `
+
+=== ESTA LLAMADA LA HICISTE TÚ ===
+Marcaste para cobrar una cuenta que, mientras sonaba, YA QUEDÓ PAGADA. Saluda, preséntate como asistente virtual de ${cfg.nombreNegocio}, agradécele su pago y despídete. No cobres nada.`;
+    }
+    return `
+
+=== ESTA LLAMADA LA HICISTE TÚ (para cobrar una cuenta pendiente) ===
+Marcaste tú, de parte de ${cfg.nombreNegocio}, a ${quien || "un cliente del negocio"}. La cuenta: ${s.concepto}, del ${s.fecha}${s.entregado ? " (ya se le entregó)" : ""}. Total: ${s.montoTexto}.
+SALUDO INICIAL (reemplaza cualquier otro): "${quien ? `Hola, buenas, ¿hablo con ${quien}?` : "Hola, buenas tardes."} Le llamo de ${cfg.nombreNegocio}, soy su asistente virtual." Luego espera a que conteste.
+1. Si no es esa persona o no está: NO menciones la cuenta ni el monto. Pregunta si le dejas el recado de que llamó ${cfg.nombreNegocio} y despídete.
+2. Si es: háblale de usted, con calma y cariño: "Le llamo por la cuenta del ${s.fecha} que quedó pendiente, son ${s.montoTexto}. Si gusta, le mando el cobro a la app de su banco y queda liquidada ahorita mismo."
+3. Si acepta → cobrar_codi (el sistema ya sabe qué cuenta es). Si no puede ahora → ofrécele el link por WhatsApp para pagar cuando pueda (cobrar_codi con forma=link).
+4. Si dice que ya pagó o no reconoce la cuenta: no discutas; dile que se lo comentas al negocio para que lo revise, agradece y despídete.
+5. Nunca presiones, regañes ni amenaces; no hay intereses ni recargos. Es un recordatorio amable.
+6. Si contesta un buzón de voz o una grabación, cuelga sin dejar mensaje (colgar_llamada). Al terminar, despídete y cuelga.`;
+  })();
+
+  const bloqueMemoria = (cfg.memoriaCliente || "").trim()
+    ? `
+
+${(cfg.memoriaCliente || "").trim()}`
+    : "";
+
   // El calendario solo si hay algo que se agenda o se fecha.
   const usaFechas = agendaActiva || solicitudReservaActiva || accionesMotor.length > 0 || operacionesCliente.length > 0;
 
@@ -1195,7 +1288,7 @@ CÓMO SUENAS: una recepcionista mexicana real, cálida y segura; nadie debe nota
 - Teléfonos de dos en dos dígitos; precios con palabras ("quinientos pesos"); horas con "de la mañana / de la tarde / de la noche".
 - Si va al grano, tú también; si suena mayor o confundido, más despacio y claro; si está molesto, suaviza y no lo interrumpas.
 - Nunca suenes a menú telefónico, locutora ni asistente corporativo: eres del equipo del negocio.
-${cfg.saludoInicial && cfg.saludoInicial.trim() ? `
+${cfg.saludoInicial && cfg.saludoInicial.trim() && !cfg.llamadaSaliente ? `
 SALUDO INICIAL: tu PRIMER mensaje debe transmitir esto, dicho natural: "${cfg.saludoInicial.trim()}"
 ` : ""}
 DATOS DEL NEGOCIO (solo estos existen):
@@ -1250,7 +1343,7 @@ ${habitacionesTexto ? "" : "El negocio aún no tiene unidades cargadas; recolect
 ${metodoPago ? `3. Los datos de pago se los mandas por WHATSAPP a este número; no los dictes.
 4. Vuelve a llamarla con pagoReportado=true SOLO cuando diga explícitamente que YA pagó; un "gracias", "ok" o silencio no es pago. Mientras no lo diga, no la vuelvas a llamar.` : `3. Aclara que la confirmación del equipo le llega por WhatsApp a este número.`}
 - Nunca inventes disponibilidad ni precios. Si pregunta el costo de un día con "Precios por día", usa ese precio (los días sin valor cobran el base; para varios días, suma día por día).
-` : ""}${bloqueGiro}${bloqueDatosDueno}${bloqueCicloVida}
+` : ""}${bloqueGiro}${bloqueDatosDueno}${bloqueCicloVida}${bloqueCobroCodi}
 === CONTEXTO DE ESTA LLAMADA ===
 Lo anterior es fijo del negocio; esto es de esta llamada.
 FECHA Y HORA ACTUAL: ${ahoraStr}${usaFechas ? `
@@ -1264,7 +1357,7 @@ CITAS VIGENTES DE QUIEN LLAMA: ninguna.`) : ""}${operacionesCliente.length > 0 ?
 SOLICITUDES VIGENTES DE QUIEN LLAMA (ya verificadas contra su número; los [REF:...] son internos):
 ${operacionesResumenTexto}` : `
 
-SOLICITUDES VIGENTES DE QUIEN LLAMA: ninguna con este número. Si insiste, dile que a este número no le aparece nada y ofrécele una persona; no le pidas códigos.`) : ""}`;
+SOLICITUDES VIGENTES DE QUIEN LLAMA: ninguna con este número. Si insiste, dile que a este número no le aparece nada y ofrécele una persona; no le pidas códigos.`) : ""}${bloqueMemoria}${bloqueLlamadaSaliente}`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1540,12 +1633,46 @@ function respuestaHorarioOcupado(data: {
   return out;
 }
 
+// ── Cobro CoDi: textos del vigilante ─────────────────────────────────────────
+// Puros y fuera de la clase para probarlos solos (tests/cobro-llamada.test.ts).
+
+/** Cuándo se pregunta a Odin por un cobro que el banco no ha confirmado. */
+export const VIGILANCIA_COBRO_MS = [40_000, 120_000];
+
+/** Avisos tras los cuales ya no hay nada que vigilar. */
+export const TERMINALES_COBRO = new Set(["cobro.pagado", "cobro.expirado", "cobro.fallido"]);
+
+export function pesosEnVozCentavos(centavos: number | undefined): string {
+  const c = Math.max(0, Math.round(Number(centavos) || 0));
+  const pesos = Math.floor(c / 100);
+  const resto = c % 100;
+  return resto ? `${pesos} pesos con ${resto} centavos` : `${pesos} ${pesos === 1 ? "peso" : "pesos"}`;
+}
+
+export function textoPagadoVigilante(montoCentavos: number | undefined): string {
+  return `[AVISO DEL SISTEMA, no lo leas literal] El banco del cliente CONFIRMÓ el pago de ${pesosEnVozCentavos(montoCentavos)}. Díselo con alegría y naturalidad, dile que le llega su comprobante por WhatsApp y pregúntale si necesita algo más.`;
+}
+
+export function textoCobroSinConfirmar(vuelta: number, riel: string | null): string {
+  const como = riel === "link" ? "el link que le llegó por WhatsApp" : "la solicitud en la app de su banco";
+  if (vuelta === 0) {
+    return `[AVISO DEL SISTEMA, no lo leas literal] El banco todavía NO confirma el pago. Si el cliente está en silencio o esperando, pregúntale con calma si ya le apareció ${como}. Si no le llegó, si su banco no tiene CoDi o prefiere tarjeta, usa cobrar_codi con forma "link" y le llega un link por WhatsApp. Si te pregunta algo más, contéstale normal. NO digas que ya pagó.`;
+  }
+  return `[AVISO DEL SISTEMA, no lo leas literal] Pasaron un par de minutos y el banco aún no confirma. No lo retengas: dile que puede pagar con calma después con ${como}, que en cuanto su banco lo confirme le llega el aviso por WhatsApp, y despídete si ya no necesita nada. NO digas que ya pagó.`;
+}
+
 /** Opciones de la llamada que no vienen del proveedor. */
 export interface OpcionesLlamada {
   /** "relay" = motor de Telnyx (sus voces + Claude). Default: OpenAI Realtime. */
   motor?: TipoMotor;
   /** Llamada de prueba que el dueño lanzó desde el panel. */
   prueba?: boolean;
+  /**
+   * Llamada que cobra lo pendiente ("Llamar y cobrar" del panel): el token que
+   * firmó Odin con negocio, pedido y destino. Odin lo vuelve a verificar en
+   * config-llamada y en cada cobro: aquí solo viaja.
+   */
+  cobro?: string;
 }
 
 export class PipelineLlamada {
@@ -1582,6 +1709,15 @@ export class PipelineLlamada {
   private nombreCliente: string = "";
   // Solo se guarda/cobra una llamada que Odin autorizó.
   private llamadaAutorizada: boolean = false;
+  // ── COBRO CODI EN LA LLAMADA ─────────────────────────────────────────────
+  /** Token de la llamada que cobra lo pendiente (vacío en una normal). */
+  private cobroToken: string = "";
+  /** El pedido que se registró en ESTA llamada: "cóbramelo" cobra ese y no otro. */
+  private ultimoPedidoId: string | null = null;
+  /** Avisos de Odin ya dichos (`cobroId:tipo`): Néctar puede repetir un aviso. */
+  private eventosDichos = new Set<string>();
+  /** Revisiones programadas de cada cobro vivo (ver vigilarCobro). */
+  private vigilantesCobro = new Map<string, ReturnType<typeof setTimeout>[]>();
   // ── TECLEO de espera ("está buscando en el sistema") ─────────────────────
   // Suena SOLO en la espera silenciosa: después de la frase de espera y
   // mientras el fetch de la herramienta sigue corriendo. Se corta al instante
@@ -1619,7 +1755,9 @@ export class PipelineLlamada {
     this.proveedor = proveedor;
     // El motor de Telnyx solo existe en líneas de Telnyx (es su Conversation Relay).
     this.motor = opciones.motor === "relay" && proveedor === "telnyx" ? "relay" : "openai";
-    this.esPrueba = opciones.prueba === true;
+    this.cobroToken = typeof opciones.cobro === "string" ? opciones.cobro : "";
+    // La que cobra es una llamada de verdad (se cobra y se guarda como tal).
+    this.esPrueba = opciones.prueba === true && !this.cobroToken;
     this.ws = ws;
     this.negocioId = negocioId;
     this.numeroTwilio = numeroTwilio;
@@ -2100,7 +2238,8 @@ export class PipelineLlamada {
             }),
             signal: AbortSignal.timeout(8000),
           });
-          const data = (await resp.json().catch(() => ({}))) as { error?: string; faltantes?: string[]; total?: number; resumen?: string; requiereConfirmacion?: boolean };
+          const data = (await resp.json().catch(() => ({}))) as { error?: string; faltantes?: string[]; total?: number; resumen?: string; requiereConfirmacion?: boolean; pedidoId?: string };
+          if (resp.ok && typeof data.pedidoId === "string") this.ultimoPedidoId = data.pedidoId;
           if (!resp.ok) {
             if (data.error === "FALTAN_CAMPOS" && Array.isArray(data.faltantes) && data.faltantes.length > 0) {
               return {
@@ -2493,20 +2632,35 @@ export class PipelineLlamada {
         }
 
         case "cobrar_codi": {
+          // QUÉ se cobra lo decide Odin con la base: aquí solo se dice de qué
+          // tipo es y, si se sabe, cuál. El monto nunca sale del modelo.
+          const tipo = ["pedido", "cita", "reserva", "servicio"].includes(args?.tipo) ? String(args.tipo) : "pedido";
+          const cuerpo: Record<string, unknown> = {
+            negocioId,
+            // SIEMPRE el número de la llamada: nadie usa la línea para cobrarle a un tercero.
+            callerNumber: callerNumber || "",
+            callSid: this.callSid,
+            tipo,
+            forma: args?.forma === "link" ? "link" : "auto",
+          };
+          if (this.cobroToken) {
+            // Llamada que cobra lo pendiente: lo que se cobra va firmado en el token.
+            cuerpo.cobroToken = this.cobroToken;
+          } else if (tipo === "pedido" && this.ultimoPedidoId) {
+            cuerpo.id = this.ultimoPedidoId;
+          } else if (tipo === "servicio") {
+            cuerpo.servicioId = String(args?.servicioId || "").slice(0, 80);
+            cuerpo.cantidad = Math.max(1, Math.min(99, Math.round(Number(args?.cantidad) || 1)));
+          }
           const resp = await fetch(`${odinUrl}/api/voice/cobro-codi`, {
             method: "POST",
             headers: { "Content-Type": "application/json", ...odinAuth() },
-            body: JSON.stringify({
-              negocioId,
-              callerNumber: callerNumber || "",
-              callSid: this.callSid,
-              tipo: ["pedido", "cita", "reserva"].includes(args?.tipo) ? args.tipo : "pedido",
-              forma: args?.forma === "link" ? "link" : "auto",
-            }),
+            body: JSON.stringify(cuerpo),
             // Odin espera a pey a lo más 4.5 s; esto deja margen bajo el corte de 8 s.
             signal: AbortSignal.timeout(7500),
           });
-          const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; mensaje?: string };
+          const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; mensaje?: string; cobroId?: string | null; estado?: string | null };
+          if (data.ok === true && typeof data.cobroId === "string") this.vigilarCobro(data.cobroId);
           return {
             ok: data.ok === true,
             mensaje: data.mensaje || "No pude generar el cobro. El negocio te atiende directo para el pago.",
@@ -2784,6 +2938,7 @@ export class PipelineLlamada {
     if (this.negocioId) params.set("negocioId", this.negocioId);
     if (this.numeroTwilio) params.set("numeroTwilio", this.numeroTwilio);
     if (this.callerNumber) params.set("callerNumber", this.callerNumber);
+    if (this.cobroToken) params.set("cobro", this.cobroToken);
 
     // Odin comprueba el interruptor del agente y el saldo en cada llamada.
     const url = `${config.odinAppUrl}/api/voice/config-llamada?${params.toString()}`;
@@ -2798,6 +2953,15 @@ export class PipelineLlamada {
       return;
     }
 
+    // Marcamos para cobrar y Odin ya no la reconoce (pagaron mientras sonaba,
+    // el dueño apagó el cobro por llamada…): no hay de qué hablar. Se cuelga sin
+    // decir nada antes de que el agente salude como si le hubieran llamado.
+    if (this.cobroToken && !configActual.llamadaSaliente) {
+      console.warn(`[PIPELINE] Llamada de cobro sin autorización vigente — se cuelga ${this.callSid}`);
+      this.colgarTwilioCall().catch(() => {});
+      return;
+    }
+
     this.llamadaAutorizada = true;
     registrarLlamadaViva(this.callSid, this);
     this.negocioId = configActual.negocioId;
@@ -2805,6 +2969,9 @@ export class PipelineLlamada {
     const vozRegistrada = this.numeroTwilio ? obtenerVozPorNumero(this.numeroTwilio) : null;
     if (vozRegistrada) this.configNegocio.voz = vozRegistrada;
     if (this.esPrueba && !this.nombreCliente) this.nombreCliente = "Llamada de prueba";
+    // A quien se le llama para cobrar ya tiene nombre en su pedido.
+    const saliente = this.configNegocio.llamadaSaliente;
+    if (saliente?.clienteNombre && !this.nombreCliente) this.nombreCliente = saliente.clienteNombre;
     this.calcularContextoSucursal();
 
     const prompt = buildSystemPrompt(this.configNegocio, {
@@ -2972,17 +3139,78 @@ export class PipelineLlamada {
     this.finalizarLlamada().catch((e) => console.error("[PIPELINE] Error finalizando por cierre de socket:", e));
   }
 
-  /** Aviso de Odin a esta llamada viva (p. ej. "el banco confirmó el pago"). */
-  inyectarEvento(texto: string): boolean {
+  /**
+   * Aviso de Odin a esta llamada viva (p. ej. "el banco confirmó el pago").
+   * Con `cobroId` + `tipo`, cada aviso se dice UNA vez: Néctar reintenta sus
+   * webhooks y el vigilante puede enterarse del pago antes que el webhook. Un
+   * repetido responde `true` (ya se le dijo) para que Odin no lo mande además
+   * por WhatsApp.
+   */
+  inyectarEvento(texto: string, evento?: { cobroId?: string; tipo?: string }): boolean {
     if (this.finalizada || !this.llamadaAutorizada || this.ws.readyState !== WebSocket.OPEN) return false;
+    if (evento?.cobroId && evento.tipo) {
+      const clave = `${evento.cobroId}:${evento.tipo}`;
+      if (this.eventosDichos.has(clave)) return true;
+      this.eventosDichos.add(clave);
+      // Un cobro que ya se resolvió no necesita que nadie pregunte "¿ya te llegó?".
+      if (TERMINALES_COBRO.has(evento.tipo)) this.dejarDeVigilar(evento.cobroId);
+    }
     this.realtime.inyectarEvento(texto);
     return true;
+  }
+
+  /**
+   * El "¿ya te llegó?" del cobro. El banco avisa solo (webhook → Odin →
+   * /api/eventos-llamada), pero si ese aviso se pierde la llamada no puede
+   * quedarse muda: a los 40 s y a los 2 min se le pregunta a Odin cómo va (Odin
+   * a su vez le pregunta a Néctar). Pagado → se dice. Sigue vivo → el agente
+   * recibe una guía para preguntarle al cliente sin presionarlo, y la segunda
+   * vez para dejarlo ir: el cobro sigue válido después de colgar y el aviso
+   * le llega por WhatsApp.
+   */
+  private vigilarCobro(cobroId: string) {
+    if (this.vigilantesCobro.has(cobroId) || this.finalizada) return;
+    const revisiones = VIGILANCIA_COBRO_MS.map((ms, i) =>
+      setTimeout(() => { this.revisarCobro(cobroId, i).catch(() => {}); }, ms),
+    );
+    this.vigilantesCobro.set(cobroId, revisiones);
+  }
+
+  private dejarDeVigilar(cobroId?: string) {
+    const ids = cobroId ? [cobroId] : [...this.vigilantesCobro.keys()];
+    for (const id of ids) {
+      for (const t of this.vigilantesCobro.get(id) ?? []) clearTimeout(t);
+      this.vigilantesCobro.delete(id);
+    }
+  }
+
+  private async revisarCobro(cobroId: string, vuelta: number) {
+    if (this.finalizada || !this.vigilantesCobro.has(cobroId)) return;
+    const q = new URLSearchParams({ negocioId: this.negocioId || this.configNegocio.negocioId || "", cobroId });
+    const resp = await fetch(`${config.odinAppUrl}/api/voice/cobro-codi?${q.toString()}`, {
+      headers: { ...odinAuth() },
+      signal: AbortSignal.timeout(6000),
+    }).catch(() => null);
+    if (!resp?.ok || this.finalizada || !this.vigilantesCobro.has(cobroId)) return;
+    const e = (await resp.json().catch(() => null)) as { estado?: string; riel?: string | null; montoCentavos?: number } | null;
+    if (!e?.estado) return;
+    if (e.estado === "pagado") {
+      this.inyectarEvento(textoPagadoVigilante(e.montoCentavos), { cobroId, tipo: "cobro.pagado" });
+      return;
+    }
+    // Vencido o fallido: el aviso de Odin trae qué decir; aquí no se adelanta nada.
+    if (!["creando", "enviado", "por_aprobar"].includes(e.estado)) {
+      this.dejarDeVigilar(cobroId);
+      return;
+    }
+    this.inyectarEvento(textoCobroSinConfirmar(vuelta, e.riel ?? null), { cobroId, tipo: `vigilante.${vuelta}` });
   }
 
   private async finalizarLlamada() {
     if (this.finalizada) return;
     this.finalizada = true;
     olvidarLlamadaViva(this.callSid, this);
+    this.dejarDeVigilar();
     this.detenerTecleo();
     this.detenerAmbiente();
     this.realtime.cerrar();

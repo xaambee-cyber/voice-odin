@@ -86,7 +86,13 @@ function tokenStreamValido(callControlId, token, secreto = secretoStream()) {
 }
 const VIDA_SALIENTE_MS = 10 * 60_000;
 function firmarSaliente(datos, ahoraMs = Date.now(), secreto = secretoStream()) {
-    const pr = Buffer.from(JSON.stringify({ n: datos.n, c: datos.c, e: ahoraMs + VIDA_SALIENTE_MS, x: crypto_1.default.randomBytes(6).toString("hex") }), "utf8").toString("base64url");
+    const pr = Buffer.from(JSON.stringify({
+        n: datos.n,
+        c: datos.c,
+        ...(datos.k ? { k: datos.k } : {}),
+        e: ahoraMs + VIDA_SALIENTE_MS,
+        x: crypto_1.default.randomBytes(6).toString("hex"),
+    }), "utf8").toString("base64url");
     return { pr, t: tokenStream(`pr:${pr}`, secreto) };
 }
 function leerSaliente(pr, t, ahoraMs = Date.now(), secreto = secretoStream()) {
@@ -98,7 +104,7 @@ function leerSaliente(pr, t, ahoraMs = Date.now(), secreto = secretoStream()) {
             return null;
         if (d.e < ahoraMs)
             return null;
-        return { n: d.n, c: d.c };
+        return typeof d.k === "string" && d.k ? { n: d.n, c: d.c, k: d.k } : { n: d.n, c: d.c };
     }
     catch {
         return null;

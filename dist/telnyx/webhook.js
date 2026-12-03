@@ -93,6 +93,7 @@ function parametrosRelay(datos) {
         c: datos.c,
         f: datos.f || "",
         ...(datos.prueba ? { prueba: "1" } : {}),
+        ...(datos.k ? { cobro: datos.k } : {}),
     };
 }
 const DESPEDIDA = "Lo sentimos, en este momento no podemos atender su llamada. Por favor intente de nuevo en unos minutos o escríbanos por WhatsApp.";

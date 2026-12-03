@@ -13,6 +13,7 @@ export declare function twimlLlamadaSaliente(opts: {
     numeroTwilio: string;
     callerNumber: string;
     base: string;
+    cobro?: string;
 }): string;
 export declare function handleFallback(req: Request, res: Response): void;
 //# sourceMappingURL=twiml.d.ts.map

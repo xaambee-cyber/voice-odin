@@ -73,6 +73,10 @@ function handleIncomingCall(req, res) {
  * el parámetro `prueba` le dice al pipeline que es de prueba.
  */
 function twimlLlamadaSaliente(opts) {
+    // La de cobro NO es de prueba: se guarda y se cobra como cualquier llamada.
+    const extra = opts.cobro
+        ? `<Parameter name="cobro" value="${escapeXml(opts.cobro)}" />`
+        : `<Parameter name="prueba" value="1" />`;
     return `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
   <Connect action="${escapeXml(opts.base)}/twiml-fallback" method="POST">
@@ -81,7 +85,7 @@ function twimlLlamadaSaliente(opts) {
       <Parameter name="numeroTwilio" value="${escapeXml(opts.numeroTwilio)}" />
       <Parameter name="callerNumber" value="${escapeXml(opts.callerNumber)}" />
       <Parameter name="forwardedFrom" value="" />
-      <Parameter name="prueba" value="1" />
+      ${extra}
     </Stream>
   </Connect>
   <Hangup/>

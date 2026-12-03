@@ -16,7 +16,7 @@ import {
 import { PipelineLlamada } from "./pipeline/llamada";
 import { crearWebhookTelnyx, purgarContestosViejos } from "./telnyx/webhook";
 import { leerSaliente, tokenStreamValido, type DatosSaliente } from "./telnyx/firma";
-import { iniciarLlamadaPrueba } from "./api/llamada-prueba";
+import { iniciarLlamadaPrueba, iniciarLlamadaCobro } from "./api/llamada-prueba";
 import { decodificarEstado, normalizarE164, numeroLlamante } from "./telnyx/eventos";
 
 const app = express();
@@ -193,16 +193,23 @@ app.get("/api/negocios", requireSecret, listarNegocios);
 app.post("/api/set-voz", requireSecret, setVozHandler);
 // "Llamarme para probar" del panel: el agente le marca al dueño.
 app.post("/api/llamada-prueba", requireSecret, iniciarLlamadaPrueba);
+// "Llamar y cobrar" del panel: el agente le marca a un cliente con una cuenta
+// pendiente y le cobra con CoDi en la misma llamada. Qué y a quién lo firma Odin.
+app.post("/api/llamada-cobro", requireSecret, iniciarLlamadaCobro);
 // Xambee Néctar: Odin le avisa a una llamada VIVA que el banco confirmó (o no)
 // un cobro CoDi, y el agente lo dice sin que el cliente cuelgue.
 app.post("/api/eventos-llamada", requireSecret, (req, res) => {
-  const { callSid, texto } = (req.body ?? {}) as { callSid?: unknown; texto?: unknown };
+  const { callSid, texto, cobroId, tipo } = (req.body ?? {}) as { callSid?: unknown; texto?: unknown; cobroId?: unknown; tipo?: unknown };
   if (typeof callSid !== "string" || typeof texto !== "string" || !texto.trim()) {
     res.status(400).json({ entregado: false });
     return;
   }
+  const evento =
+    typeof cobroId === "string" && typeof tipo === "string"
+      ? { cobroId: cobroId.slice(0, 80), tipo: tipo.slice(0, 40) }
+      : undefined;
   const llamada = llamadaViva(callSid);
-  res.json({ entregado: llamada ? llamada.inyectarEvento(texto.trim().slice(0, 800)) : false });
+  res.json({ entregado: llamada ? llamada.inyectarEvento(texto.trim().slice(0, 800), evento) : false });
 });
 // preview-voz lo llama el browser del panel (no puede portar el secreto);
 // se protege con allowlist de voces + cache (costo acotado).
@@ -287,6 +294,7 @@ wss.on("connection", (ws: WebSocket) => {
         const callerNumber = String(params.callerNumber || "");
         const forwardedFrom = String(params.forwardedFrom || "");
         const prueba = String(params.prueba || "") === "1";
+        const cobro = typeof params.cobro === "string" ? params.cobro : "";
         const configNegocio = obtenerConfig(negocioId || "default");
 
         console.log(`[WS] Llamada ${callSid} → negocioId: ${negocioId || "(lookup)"}, numeroTwilio: ${numeroTwilio || "?"}, caller: ${callerNumber || "desconocido"}${forwardedFrom ? `, forwardedFrom: ${forwardedFrom}` : ""}`);
@@ -300,7 +308,7 @@ wss.on("connection", (ws: WebSocket) => {
           callSid,
           forwardedFrom,
           "twilio",
-          { prueba },
+          { prueba, cobro },
         );
         // Registrar el streamSid ANTES de conectar a OpenAI para que el saludo no se descarte
         pipeline.recibirMensajeTwilio(mensaje);
@@ -378,7 +386,7 @@ wssTelnyx.on("connection", (ws: WebSocket, req: IncomingMessage) => {
           ccid,
           forwardedFrom,
           "telnyx",
-          { prueba: !!acceso.saliente },
+          { prueba: !!acceso.saliente && !acceso.saliente.k, cobro: acceso.saliente?.k },
         );
         pipeline.recibirMensajeTelnyx(mensaje);
         await pipeline.iniciar();
@@ -430,7 +438,7 @@ wssRelay.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         const numero = acceso.saliente?.n || normalizarE164(p.n || mensaje.to);
         const callerNumber = acceso.saliente?.c ?? (typeof p.c === "string" ? p.c : numeroLlamante(mensaje.from));
         const forwardedFrom = acceso.saliente ? "" : String(p.f || "");
-        console.log(`[RELAY] Llamada ${ccid} → numero: ${numero || "?"}, caller: ${callerNumber || "desconocido"}${forwardedFrom ? `, forwardedFrom: ${forwardedFrom}` : ""}${acceso.saliente ? " (PRUEBA)" : ""}`);
+        console.log(`[RELAY] Llamada ${ccid} → numero: ${numero || "?"}, caller: ${callerNumber || "desconocido"}${forwardedFrom ? `, forwardedFrom: ${forwardedFrom}` : ""}${acceso.saliente ? (acceso.saliente.k ? " (COBRO)" : " (PRUEBA)") : ""}`);
         pipeline = new PipelineLlamada(
           ws,
           "",
@@ -440,7 +448,7 @@ wssRelay.on("connection", (ws: WebSocket, req: IncomingMessage) => {
           ccid,
           forwardedFrom,
           "telnyx",
-          { motor: "relay", prueba: !!acceso.saliente },
+          { motor: "relay", prueba: !!acceso.saliente && !acceso.saliente.k, cobro: acceso.saliente?.k },
         );
         await pipeline.iniciar();
         return;

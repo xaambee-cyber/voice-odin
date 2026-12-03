@@ -287,3 +287,16 @@ npm start        # corre el build (producción, dentro del contenedor)
 - `MotorVoz.inyectarEvento(texto)`: OpenAI lo mete como mensaje `system` y habla en cuanto
   queda libre (nunca encima del cliente); el relay de Telnyx abre un turno interno DESPUÉS
   del turno en curso. Los textos empiezan con `[AVISO DEL SISTEMA, no lo leas literal]`.
+- **El dueño acepta cobrar por teléfono en Odin** (Llamadas → "Tu número ya cobra"). Si no,
+  `config-llamada` no manda `cobrosCodi` y la tool ni existe. `cobroCodi.momento` dice si se
+  ofrece el cobro al cerrar o solo si el cliente lo pide; `alEntregar` si aún puede pagar al recibir.
+- **Rescate:** "no me llegó", "mi banco no tiene CoDi" → `cobrar_codi` con `forma: "link"`: Odin
+  manda el link por WhatsApp al número que llama y la llamada SIGUE. Odin solo dice "te lo
+  mandé" si de verdad salió.
+- **"Llamar y cobrar"** (`POST /api/llamada-cobro`, solo Odin, en `src/api/llamada-prueba.ts`):
+  la misma salida que la llamada de prueba, con un TOKEN de cobro firmado por Odin que este
+  servidor no puede leer ni cambiar. Viaja en `config-llamada?cobro=` (devuelve
+  `llamadaSaliente`: a quién se llamó y por qué cuenta) y de vuelta en cada `cobrar_codi`.
+  Máximo 6 minutos. Sin token es una llamada de prueba.
+- `memoriaCliente` (de `config-llamada`): lo que ese número hizo en WhatsApp, Instagram,
+  Messenger u otras llamadas. Va al bloque de contexto; no se le lee al cliente.
