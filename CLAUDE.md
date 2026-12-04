@@ -306,3 +306,14 @@ npm start        # corre el build (producción, dentro del contenedor)
   Máximo 6 minutos. Sin token es una llamada de prueba.
 - `memoriaCliente` (de `config-llamada`): lo que ese número hizo en WhatsApp, Instagram,
   Messenger u otras llamadas. Va al bloque de contexto; no se le lee al cliente.
+- **Las mismas reglas que los chats** (prueba real de Lexmente, 3-dic-2026). La regla AM/PM es
+  la de Odin (`REGLA_AM_PM`): convertir de las dos formas y preguntar solo si las dos caben en
+  el horario de ESE día. "Mejor a las 7:30" sobre una cita que ya tiene es `reagendar_cita`,
+  no una cita nueva; el "sí" a la oferta de pago es `cobrar_codi`, nunca otro `agendar_cita`
+  (Odin además es idempotente: si la cita ya es suya, la confirma en vez de decir "ocupado").
+- **Si cuelga para aprobar** (iPhone y Banamex lo piden), Odin le escribe por WhatsApp a los
+  20 s que la solicitud sigue en su app. Aquí no hay nada que hacer: lo dispara el webhook de
+  cierre de llamada.
+- **El link de pey suma una comisión que paga el cliente**; la solicitud directa al banco no.
+  Si pregunta por costos, se le dice así. En "Llamar y cobrar" de algo ya entregado nunca se
+  dice "al recibir".
