@@ -1224,7 +1224,7 @@ CÓMO LLEGÓ: el cliente marcó a "${r.etiqueta}" y se desvió hacia ti porque a
       : "En este negocio lo que se pide por teléfono se paga antes: si no puede ahora, dile con amabilidad que sale en cuanto se pague y ofrécele el link por WhatsApp.";
     return `
 === COBRAR CON CODI (sin colgar) ===
-Puedes cobrar con CoDi: al cliente le llega un aviso de cobro en la app de SU banco, con el nombre de ${cfg.nombreNegocio} y el monto, y lo aprueba con su huella. El dinero llega directo a la cuenta del negocio.
+Puedes cobrar con CoDi: al cliente le llega un aviso de cobro en la app de SU banco, con el nombre de ${cfg.nombreNegocio} y el monto, y lo aprueba con su huella, Face ID o NIP. El dinero llega directo a la cuenta del negocio. Algunos bancos (sobre todo en iPhone) piden COLGAR para aprobar: si el cliente lo dice, dile que cuelgue sin problema y que la confirmación le llega por WhatsApp. Nunca digas "sin colgar" como promesa.
 CUÁNDO: ${cuando} ${siNo}
 CÓMO:
 1. Con su sí, llama a cobrar_codi y di su "mensaje" tal cual. El monto lo pone el sistema; nunca lo inventes ni lo cambies.
@@ -1320,6 +1320,7 @@ HORAS Y FECHAS:
 - Sin am/pm, es la que cae dentro del horario de atención ("a las 3" con horario de 9 a 6 = 3 de la tarde); si caben las dos, pregunta.
 - Copia la fecha exacta del CALENDARIO (al final); nunca calcules el día de la semana. "El [día]" = el más cercano. Antes de agendar confirma día y número ("el martes 8, ¿correcto?").
 
+HORARIOS: NUNCA digas qué horas hay libres ni quién atiende a qué hora deduciéndolo de las listas de este prompt (te equivocas). Ante cualquier pregunta u oferta de horario llama PRIMERO a consultar_disponibilidad y ofrece SOLO las horas que devuelva, tal cual.
 AGENDAR: con servicio, fecha y hora confirmados, llama a agendar_cita. Si responde que faltan datos, pídeselos y vuelve a llamarla.${hayCamposServicio ? `
 DATOS DEL SERVICIO: si el servicio elegido tiene "Datos a recolectar", pregunta los OBLIGATORIOS con su etiqueta natural (nunca digas el ID ni "campo") y pásalos en camposAgenda con la clave [campo:...] como llave; los opcionales, solo si fluye.` : ""}${requiereAnticipoCitas ? `
 ANTICIPO: este negocio pide ${anticipoCitasPctVoz} para apartar la cita. Llama a agendar_cita como siempre: el sistema aparta el horario y manda los datos de pago por WhatsApp a este número. Di el "mensaje" con el monto TAL CUAL y deja claro que la cita queda confirmada solo al pagar; no dictes cuentas ni links.` : ""}
@@ -2083,7 +2084,7 @@ export class PipelineLlamada {
             return {
               ok: true,
               citaId: aliasNueva,
-              mensaje: `Tu cita quedó confirmada para ${detalle}. ¿Quieres ${que} de una vez? Son ${data.cobro.montoTexto}; te mando el cobro a la app de tu banco y lo apruebas sin colgar.`,
+              mensaje: `Tu cita quedó confirmada para ${detalle}. ¿Quieres ${que} de una vez? Son ${data.cobro.montoTexto}; te mando el cobro a la app de tu banco; si tu banco te pide colgar para aprobarlo, cuelga sin problema y te confirmo por WhatsApp.`,
               siguiente: "Di el mensaje TAL CUAL, incluida la pregunta del pago (no la cambies por \"¿algo más?\"). Si dice que sí, llama a cobrar_codi con tipo cita. Si prefiere pagar en su cita, está bien: no insistas.",
             };
           }
