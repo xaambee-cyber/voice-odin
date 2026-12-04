@@ -2084,7 +2084,7 @@ export class PipelineLlamada {
               ok: true,
               citaId: aliasNueva,
               mensaje: `Tu cita quedó confirmada para ${detalle}. ¿Quieres ${que} de una vez? Son ${data.cobro.montoTexto}; te mando el cobro a la app de tu banco y lo apruebas sin colgar.`,
-              siguiente: "Si dice que sí, llama a cobrar_codi con tipo cita. Si prefiere pagar en su cita, está bien: no insistas.",
+              siguiente: "Di el mensaje TAL CUAL, incluida la pregunta del pago (no la cambies por \"¿algo más?\"). Si dice que sí, llama a cobrar_codi con tipo cita. Si prefiere pagar en su cita, está bien: no insistas.",
             };
           }
           return { ok: true, citaId: aliasNueva, mensaje: `Tu cita quedó confirmada para ${detalle}. ¿Hay algo más en lo que te pueda ayudar?` };
