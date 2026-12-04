@@ -1217,7 +1217,7 @@ CÓMO LLEGÓ: el cliente marcó a "${r.etiqueta}" y se desvió hacia ti porque a
     const momento = cfg.cobroCodi?.momento === "si_lo_pide" ? "si_lo_pide" : "al_cerrar";
     const alEntregar = cfg.cobroCodi?.alEntregar !== false;
     const cuando = momento === "al_cerrar"
-      ? `En cuanto un pedido quede registrado (o una cita con anticipo), ofrécele pagarlo ya, en una frase: "¿Quieres pagarlo de una vez? Te mando el cobro a la app de tu banco y no tienes que tener cambio."`
+      ? `En cuanto un pedido quede registrado (o una cita de algo que tiene precio en el catálogo), ofrécele pagarlo ya, en una frase: "¿Quieres pagarlo de una vez? Te mando el cobro a la app de tu banco y no tienes que tener cambio." Al agendar una cita con precio, la respuesta de agendar_cita ya trae esa pregunta: dila tal cual y, si acepta, cobrar_codi con tipo cita.`
       : "No lo ofrezcas por tu cuenta: úsalo solo si el cliente quiere pagar ya o pregunta cómo pagar.";
     const siNo = alEntregar
       ? "Si prefiere pagar al recibir, perfecto: no insistas."
@@ -2016,6 +2016,8 @@ export class PipelineLlamada {
             requiereConfirmacion?: boolean;
             /** Con quién quedó (multi-profesional). */
             profesional?: string | null;
+            /** Con CoDi en la llamada y una cita con precio: lo que se le ofrece pagar ya. */
+            cobro?: { montoTexto?: string; anticipo?: boolean } | null;
           };
           if (!resp.ok) {
             // 400 FALTAN_CAMPOS: faltó un dato obligatorio del servicio. El
@@ -2070,9 +2072,22 @@ export class PipelineLlamada {
           // "con Diana Mariel" cuando el negocio tiene profesionales: es lo que
           // WhatsApp dice al confirmar y lo que el cliente necesita saber.
           const detalle = `${fechaHoraNatural(args.fechaInicio)}${data.profesional ? ` con ${data.profesional}` : ""}`;
-          return data.requiereConfirmacion
-            ? { ok: true, citaId: aliasNueva, mensaje: `Tu solicitud de cita para ${detalle} quedó registrada, pero todavía está pendiente de confirmación del negocio. Te avisaremos por WhatsApp cuando respondan. ¿Algo más?` }
-            : { ok: true, citaId: aliasNueva, mensaje: `Tu cita quedó confirmada para ${detalle}. ¿Hay algo más en lo que te pueda ayudar?` };
+          if (data.requiereConfirmacion) {
+            return { ok: true, citaId: aliasNueva, mensaje: `Tu solicitud de cita para ${detalle} quedó registrada, pero todavía está pendiente de confirmación del negocio. Te avisaremos por WhatsApp cuando respondan. ¿Algo más?` };
+          }
+          // Con CoDi: la misma confirmación ofrece dejarla pagada, sin colgar.
+          // Sin esto la cita se confirmaba y la llamada terminaba sin que nadie
+          // mencionara el pago (Lexmente, 3-dic-2026).
+          if (data.cobro?.montoTexto && this.configNegocio.cobrosCodi) {
+            const que = data.cobro.anticipo ? "dejar pagado el anticipo" : "dejarla pagada";
+            return {
+              ok: true,
+              citaId: aliasNueva,
+              mensaje: `Tu cita quedó confirmada para ${detalle}. ¿Quieres ${que} de una vez? Son ${data.cobro.montoTexto}; te mando el cobro a la app de tu banco y lo apruebas sin colgar.`,
+              siguiente: "Si dice que sí, llama a cobrar_codi con tipo cita. Si prefiere pagar en su cita, está bien: no insistas.",
+            };
+          }
+          return { ok: true, citaId: aliasNueva, mensaje: `Tu cita quedó confirmada para ${detalle}. ¿Hay algo más en lo que te pueda ayudar?` };
         }
 
         case "cancelar_cita": {

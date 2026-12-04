@@ -290,6 +290,12 @@ npm start        # corre el build (producción, dentro del contenedor)
 - **El dueño acepta cobrar por teléfono en Odin** (Llamadas → "Tu número ya cobra"). Si no,
   `config-llamada` no manda `cobrosCodi` y la tool ni existe. `cobroCodi.momento` dice si se
   ofrece el cobro al cerrar o solo si el cliente lo pide; `alEntregar` si aún puede pagar al recibir.
+- **Cita con precio → se ofrece dejarla pagada** (3-dic-2026). Si `/api/voice/citas` responde
+  con `cobro: { montoTexto, anticipo }`, `agendar_cita` devuelve la confirmación YA con la
+  pregunta ("¿Quieres dejarla pagada? Son un peso…") y un `siguiente` que manda a
+  `cobrar_codi` con `tipo: "cita"` si dice que sí. Odin decide cuándo hay oferta (precio > 0,
+  "cobra al cerrar", CoDi conectado); aquí no se calcula nada. Antes solo se ofrecía con
+  anticipo y una cita de $1 nunca cobraba por teléfono.
 - **Rescate:** "no me llegó", "mi banco no tiene CoDi" → `cobrar_codi` con `forma: "link"`: Odin
   manda el link por WhatsApp al número que llama y la llamada SIGUE. Odin solo dice "te lo
   mandé" si de verdad salió.
