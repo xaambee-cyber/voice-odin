@@ -92,6 +92,11 @@ nativa (Call Control), no TeXML:
   al cliente (como el `<Dial>` sin más verbos).
 - Costo de telefonía: `costoTelefoniaTelnyxUsd` (US$0.0105/min local), viaja en
   el mismo `costoTwilioUsd` del cierre + `proveedorTelefonia`.
+- Costo de telefonía con Twilio: `costoTelefoniaTwilioUsd(segundos, saliente)`
+  (`src/pipeline/costo-telefonia.ts`). Son DOS cargos por minuto: la línea y
+  **Media Streams (US$0.0044/min)**, que hasta dic-2026 nadie contaba. Una llamada
+  que sale a un celular cuesta casi 5 veces más que una que entra. El cierre manda
+  `tipoLlamada` (`entrante` | `prueba` | `cobro`) para que Odin las separe.
 - Pruebas: `npm test` (`tests/telnyx.test.ts`).
 - Env nuevas: `TELNYX_API_KEY`, `TELNYX_PUBLIC_KEY`. Guía completa (portal,
   documentos, LADAs): `docs/GUIA-TELNYX-VOZ.md` en el repo de Odin.

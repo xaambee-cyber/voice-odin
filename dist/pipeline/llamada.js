@@ -62,6 +62,7 @@ const normalizar_hora_1 = require("../utils/normalizar-hora");
 const telnyxApi = __importStar(require("../telnyx/api"));
 const webhook_1 = require("../telnyx/webhook");
 const eventos_1 = require("../telnyx/eventos");
+const costo_telefonia_1 = require("./costo-telefonia");
 const relay_1 = require("../telnyx/relay");
 const relay_config_1 = require("../telnyx/relay-config");
 const DIAS_ES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
@@ -2844,18 +2845,19 @@ class PipelineLlamada {
         // es parte de su cobro por minuto (va en telefonía).
         const costoWhisper = esRelay ? 0 : minutos * 0.4 * 0.006;
         const costoUsd = Number((usoVoz.costoUsd + costoWhisper).toFixed(6));
-        // Twilio entrante MX ($0.0100/min) redondeado al minuto, que es como Twilio
-        // factura de verdad. Una llamada de 8 s cuesta el minuto completo — por eso
-        // el cobro al negocio tiene un mínimo.
+        // La línea (Twilio o Telnyx) más el audio en vivo, redondeado al minuto, que es
+        // como facturan. Una llamada de 8 s cuesta el minuto completo — por eso el cobro
+        // al negocio tiene un mínimo. Marcar nosotros cuesta más que recibir.
+        const saliente = this.esPrueba || !!this.cobroToken;
         // Con Telnyx: entrada local + Voice API + streaming (lib telnyx/eventos),
         // con el mismo redondeo al minuto. Viaja en el mismo campo: es "lo que
         // costó la telefonía", sea del proveedor que sea.
         // Con el motor de Telnyx se suma lo de Conversation Relay (plataforma,
         // reconocimiento y la voz Ultra por carácter) y no hay stream de audio.
         const costoTwilioAprox = this.proveedor === "telnyx"
-            ? Number(((0, eventos_1.costoTelefoniaTelnyxUsd)(duracionSegundos, "local", !esRelay) +
+            ? Number(((0, eventos_1.costoTelefoniaTelnyxUsd)(duracionSegundos, saliente ? "salida" : "local", !esRelay) +
                 (esRelay ? (0, relay_config_1.costoRelayUsd)(duracionSegundos, usoVoz.caracteresTts || 0, this.supresionActiva) : 0)).toFixed(6))
-            : Number((Math.ceil(minutos) * 0.01).toFixed(6));
+            : (0, costo_telefonia_1.costoTelefoniaTwilioUsd)(duracionSegundos, saliente);
         // ¿El agente alcanzó a hablar? Si generó voz, hubo servicio. Si no (sesión
         // murió antes del saludo, TwiML de fallback), Odin no cobra.
         const huboContacto = usoVoz.huboContacto;
@@ -2893,6 +2895,8 @@ class PipelineLlamada {
             modeloIa: usoVoz.modelo || null,
             caracteresTts: usoVoz.caracteresTts ?? null,
             esPrueba: this.esPrueba,
+            // Para el contador de costos de Odin (lib/costos).
+            tipoLlamada: this.cobroToken ? "cobro" : this.esPrueba ? "prueba" : "entrante",
             latencia,
             tokensEntrada: usoVoz.audioIn + usoVoz.textIn,
             tokensSalida: usoVoz.audioOut + usoVoz.textOut,

@@ -55,6 +55,7 @@ test("costo de telefonía Telnyx: 0.0105 USD por minuto local, redondeado al min
   assert.equal(costoTelefoniaTelnyxUsd(61), 0.021);
   assert.equal(costoTelefoniaTelnyxUsd(0), 0);
   assert.equal(costoTelefoniaTelnyxUsd(60, "movil"), 0.0145);
+  assert.equal(costoTelefoniaTelnyxUsd(60, "salida"), 0.0528);
 });
 
 test("solo se rechaza sin contestar si el agente o la línea están apagados", () => {

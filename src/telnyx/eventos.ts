@@ -89,19 +89,25 @@ export function numeroDeDiversion(sipHeaders: unknown): string {
 export const TARIFA_TELNYX_MX_USD = {
   entradaLocal: 0.005,
   entradaMovil: 0.009,
+  /** Telnyx no publica la salida a celular en México: se usa la de Twilio hasta ver su factura. */
+  salidaMovil: 0.0473,
   voiceApi: 0.002,
   streaming: 0.0035,
 } as const;
 
 export function costoTelefoniaTelnyxUsd(
   segundos: number,
-  tipo: "local" | "movil" = "local",
+  /** Por dónde ENTRÓ la llamada, o "salida" si nosotros marcamos a un celular. */
+  tipo: "local" | "movil" | "salida" = "local",
   /** false con el motor de Telnyx (Conversation Relay): no hay stream de audio nuestro. */
   conStreaming = true,
 ): number {
   const minutos = Math.ceil(Math.max(0, segundos) / 60);
-  const entrada = tipo === "movil" ? TARIFA_TELNYX_MX_USD.entradaMovil : TARIFA_TELNYX_MX_USD.entradaLocal;
-  const porMinuto = entrada + TARIFA_TELNYX_MX_USD.voiceApi + (conStreaming ? TARIFA_TELNYX_MX_USD.streaming : 0);
+  const linea =
+    tipo === "salida" ? TARIFA_TELNYX_MX_USD.salidaMovil
+    : tipo === "movil" ? TARIFA_TELNYX_MX_USD.entradaMovil
+    : TARIFA_TELNYX_MX_USD.entradaLocal;
+  const porMinuto = linea + TARIFA_TELNYX_MX_USD.voiceApi + (conStreaming ? TARIFA_TELNYX_MX_USD.streaming : 0);
   return Number((minutos * porMinuto).toFixed(6));
 }
 

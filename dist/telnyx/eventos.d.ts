@@ -48,10 +48,14 @@ export declare function numeroDeDiversion(sipHeaders: unknown): string;
 export declare const TARIFA_TELNYX_MX_USD: {
     readonly entradaLocal: 0.005;
     readonly entradaMovil: 0.009;
+    /** Telnyx no publica la salida a celular en México: se usa la de Twilio hasta ver su factura. */
+    readonly salidaMovil: 0.0473;
     readonly voiceApi: 0.002;
     readonly streaming: 0.0035;
 };
-export declare function costoTelefoniaTelnyxUsd(segundos: number, tipo?: "local" | "movil", 
+export declare function costoTelefoniaTelnyxUsd(segundos: number, 
+/** Por dónde ENTRÓ la llamada, o "salida" si nosotros marcamos a un celular. */
+tipo?: "local" | "movil" | "salida", 
 /** false con el motor de Telnyx (Conversation Relay): no hay stream de audio nuestro. */
 conStreaming?: boolean): number;
 /**
