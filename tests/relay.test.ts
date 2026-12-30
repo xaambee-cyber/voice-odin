@@ -69,11 +69,16 @@ test("config del relay: voz, idioma, Flux en español con aviso temprano y pará
   assert.deepEqual(c.custom_parameters, { n: "+524611234567", c: "524619876543", f: "" });
 });
 
-test("costos del motor de Telnyx: relay + reconocimiento por minuto + voz por carácter, sin stream", () => {
-  // 61 s = 2 minutos; 1,000 caracteres de voz Ultra.
-  assert.equal(costoRelayUsd(61, 1000), Number((2 * (0.05 + 0.0074) + 1000 * 0.000032).toFixed(6)));
-  assert.equal(costoTelefoniaTelnyxUsd(61, "local", false), Number((2 * (0.005 + 0.002)).toFixed(6)));
-  assert.equal(costoTelefoniaTelnyxUsd(61), Number((2 * (0.005 + 0.002 + 0.0035)).toFixed(6)));
+test("costos del motor de Telnyx: lo mismo que cobraron sus recibos del 29-dic-2026", () => {
+  // Dos llamadas de 43 y 44 s. Recibos: Conversation Relay 0.0359 y 0.0367, línea
+  // 0.004 cada una, Call Control 0.0032 y limpieza de ruido 0.0060 entre las dos.
+  assert.ok(Math.abs(costoRelayUsd(43) - 0.0359) < 0.0001);
+  assert.ok(Math.abs(costoRelayUsd(44) - 0.0367) < 0.0001);
+  const linea = costoTelefoniaTelnyxUsd(43, "local", false) + costoTelefoniaTelnyxUsd(44, "local", false);
+  assert.equal(Number(linea.toFixed(6)), 0.0112);
+  const total = linea + costoRelayUsd(43, true) + costoRelayUsd(44, true);
+  assert.ok(Math.abs(total - 0.0898) < 0.0002);
+  assert.equal(costoRelayUsd(0, true), 0);
 });
 
 test("costo de Claude por modelo (desconocido = tarifa conservadora)", () => {
@@ -551,7 +556,7 @@ test("limpieza de voz: prueba la siguiente combinación si Telnyx rechaza una, y
 });
 
 test("costo: la limpieza de voz se suma solo si quedó encendida; el saludo no se corta", () => {
-  assert.equal(Number((costoRelayUsd(61, 0, true) - costoRelayUsd(61, 0)).toFixed(6)), 0.006);
+  assert.equal(Number((costoRelayUsd(61, true) - costoRelayUsd(61)).toFixed(6)), 0.006);
   const c = configRelay({ url: "wss://x", voz: "Telnyx.Ultra.abc", parametros: {} });
   assert.equal(c.interruptible_greeting, "none");
   assert.equal(c.interruptible, "speech");

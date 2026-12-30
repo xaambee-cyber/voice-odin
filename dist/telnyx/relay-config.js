@@ -198,23 +198,19 @@ function intentosSupresion(env = process.env) {
         agregar("AiCoustics");
     return intentos;
 }
-// ── Costos (hoja pública de Telnyx, nov-2026) ───────────────────────────────
-// Conversation Relay: $0.05/min de plataforma. La voz Ultra se cobra por
-// carácter y el reconocimiento por minuto. Telnyx no aclara si Relay ya los
-// incluye (el AI Assistant sí); registramos lo CONSERVADOR —todo sumado— hasta
-// verlo en una factura real.
+// ── Costos (recibos de Telnyx de dos llamadas reales, 29-dic-2026) ──────────
+// Conversation Relay cobra por SEGUNDO e incluye la voz (Text To Speech salió en
+// $0.00) y el reconocimiento (Speech To Text salió sin cargos). La limpieza de
+// ruido va aparte y por minuto completo.
 exports.TARIFA_RELAY_USD = {
     relayPorMinuto: 0.05,
-    ttsUltraPorCaracter: 0.000032,
-    sttPorMinuto: 0.0074,
     /** Limpieza de la voz del cliente (ai-coustics), si quedó encendida. */
     supresionPorMinuto: 0.003,
 };
-function costoRelayUsd(segundos, caracteresTts, supresion = false) {
-    const minutos = Math.ceil(Math.max(0, segundos) / 60);
-    const porMinuto = exports.TARIFA_RELAY_USD.relayPorMinuto + exports.TARIFA_RELAY_USD.sttPorMinuto + (supresion ? exports.TARIFA_RELAY_USD.supresionPorMinuto : 0);
-    const total = minutos * porMinuto +
-        Math.max(0, caracteresTts) * exports.TARIFA_RELAY_USD.ttsUltraPorCaracter;
+function costoRelayUsd(segundos, supresion = false) {
+    const s = Math.max(0, segundos);
+    const total = (s / 60) * exports.TARIFA_RELAY_USD.relayPorMinuto +
+        (supresion ? Math.ceil(s / 60) * exports.TARIFA_RELAY_USD.supresionPorMinuto : 0);
     return Number(total.toFixed(6));
 }
 // ── Texto que se convierte en voz ───────────────────────────────────────────

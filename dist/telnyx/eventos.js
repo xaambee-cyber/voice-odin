@@ -81,10 +81,11 @@ function numeroDeDiversion(sipHeaders) {
     return m ? m[1] : "";
 }
 /**
- * Tarifa de Telnyx para México (hoja pública, nov-2026), en USD por minuto:
- * entrada a número local + cargo de Voice API + audio en vivo al agente.
- * Se redondea al minuto por llamada, igual que el cálculo de Twilio, para que
- * el costo registrado sea conservador mientras no confirmemos el redondeo real.
+ * Tarifa de Telnyx para México, en USD por minuto: línea + Call Control (Voice
+ * API) + audio en vivo al agente. Confirmado con sus recibos del 29-dic-2026: la
+ * entrada local y Call Control se cobran por bloques de 6 s, no por minuto. La
+ * salida a celular y el audio en vivo siguen sin recibo: esos se redondean al
+ * minuto para no quedarnos cortos.
  */
 exports.TARIFA_TELNYX_MX_USD = {
     entradaLocal: 0.005,
@@ -99,12 +100,16 @@ function costoTelefoniaTelnyxUsd(segundos,
 tipo = "local", 
 /** false con el motor de Telnyx (Conversation Relay): no hay stream de audio nuestro. */
 conStreaming = true) {
-    const minutos = Math.ceil(Math.max(0, segundos) / 60);
+    const s = Math.max(0, segundos);
+    const minutos = Math.ceil(s / 60);
+    const minutosPorBloque = (Math.ceil(s / 6) * 6) / 60;
     const linea = tipo === "salida" ? exports.TARIFA_TELNYX_MX_USD.salidaMovil
         : tipo === "movil" ? exports.TARIFA_TELNYX_MX_USD.entradaMovil
             : exports.TARIFA_TELNYX_MX_USD.entradaLocal;
-    const porMinuto = linea + exports.TARIFA_TELNYX_MX_USD.voiceApi + (conStreaming ? exports.TARIFA_TELNYX_MX_USD.streaming : 0);
-    return Number((minutos * porMinuto).toFixed(6));
+    const total = linea * (tipo === "salida" ? minutos : minutosPorBloque) +
+        exports.TARIFA_TELNYX_MX_USD.voiceApi * minutosPorBloque +
+        (conStreaming ? exports.TARIFA_TELNYX_MX_USD.streaming * minutos : 0);
+    return Number(total.toFixed(6));
 }
 function debeRechazarSinContestar(gate) {
     if (!gate?.bloqueado)

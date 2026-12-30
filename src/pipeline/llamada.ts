@@ -3263,14 +3263,14 @@ export class PipelineLlamada {
     // al negocio tiene un mínimo. Marcar nosotros cuesta más que recibir.
     const saliente = this.esPrueba || !!this.cobroToken;
     // Con Telnyx: entrada local + Voice API + streaming (lib telnyx/eventos),
-    // con el mismo redondeo al minuto. Viaja en el mismo campo: es "lo que
+    // cada cargo con su propio redondeo. Viaja en el mismo campo: es "lo que
     // costó la telefonía", sea del proveedor que sea.
-    // Con el motor de Telnyx se suma lo de Conversation Relay (plataforma,
-    // reconocimiento y la voz Ultra por carácter) y no hay stream de audio.
+    // Con el motor de Telnyx se suma Conversation Relay (que ya incluye voz y
+    // reconocimiento) y la limpieza de ruido, y no hay stream de audio.
     const costoTwilioAprox = this.proveedor === "telnyx"
       ? Number((
           costoTelefoniaTelnyxUsd(duracionSegundos, saliente ? "salida" : "local", !esRelay) +
-          (esRelay ? costoRelayUsd(duracionSegundos, usoVoz.caracteresTts || 0, this.supresionActiva) : 0)
+          (esRelay ? costoRelayUsd(duracionSegundos, this.supresionActiva) : 0)
         ).toFixed(6))
       : costoTelefoniaTwilioUsd(duracionSegundos, saliente);
 

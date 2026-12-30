@@ -49,10 +49,11 @@ test("Diversion = ForwardedFrom de Twilio (sucursal de origen y anti-rebote)", (
   assert.equal(numeroDeDiversion(undefined), "");
 });
 
-test("costo de telefonía Telnyx: 0.0105 USD por minuto local, redondeado al minuto", () => {
-  assert.equal(costoTelefoniaTelnyxUsd(8), 0.0105);
+test("costo de telefonía Telnyx: línea y Call Control por bloques de 6 s, audio en vivo por minuto", () => {
+  // 8 s = 12 s cobrados de línea y Call Control + 1 minuto de audio en vivo.
+  assert.equal(costoTelefoniaTelnyxUsd(8), 0.0049);
   assert.equal(costoTelefoniaTelnyxUsd(60), 0.0105);
-  assert.equal(costoTelefoniaTelnyxUsd(61), 0.021);
+  assert.equal(costoTelefoniaTelnyxUsd(61), 0.0147);
   assert.equal(costoTelefoniaTelnyxUsd(0), 0);
   assert.equal(costoTelefoniaTelnyxUsd(60, "movil"), 0.0145);
   assert.equal(costoTelefoniaTelnyxUsd(60, "salida"), 0.0528);

@@ -40,10 +40,11 @@ export declare function numeroLlamante(from: unknown): string;
  */
 export declare function numeroDeDiversion(sipHeaders: unknown): string;
 /**
- * Tarifa de Telnyx para México (hoja pública, nov-2026), en USD por minuto:
- * entrada a número local + cargo de Voice API + audio en vivo al agente.
- * Se redondea al minuto por llamada, igual que el cálculo de Twilio, para que
- * el costo registrado sea conservador mientras no confirmemos el redondeo real.
+ * Tarifa de Telnyx para México, en USD por minuto: línea + Call Control (Voice
+ * API) + audio en vivo al agente. Confirmado con sus recibos del 29-dic-2026: la
+ * entrada local y Call Control se cobran por bloques de 6 s, no por minuto. La
+ * salida a celular y el audio en vivo siguen sin recibo: esos se redondean al
+ * minuto para no quedarnos cortos.
  */
 export declare const TARIFA_TELNYX_MX_USD: {
     readonly entradaLocal: 0.005;

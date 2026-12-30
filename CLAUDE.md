@@ -90,7 +90,8 @@ nativa (Call Control), no TeXML:
   `{k:"tr"}`; `call.answered`/`call.hangup` miden los segundos y se reporta a
   Odin con la misma `reportarTransferencia` que Twilio. Al terminar, se cuelga
   al cliente (como el `<Dial>` sin más verbos).
-- Costo de telefonía: `costoTelefoniaTelnyxUsd` (US$0.0105/min local), viaja en
+- Costo de telefonía: `costoTelefoniaTelnyxUsd` (línea US$0.005/min + Call Control
+  US$0.002/min, por bloques de 6 s; el stream US$0.0035/min, por minuto), viaja en
   el mismo `costoTwilioUsd` del cierre + `proveedorTelefonia`.
 - Costo de telefonía con Twilio: `costoTelefoniaTwilioUsd(segundos, saliente)`
   (`src/pipeline/costo-telefonia.ts`). Son DOS cargos por minuto: la línea y
@@ -139,8 +140,9 @@ escalar/transferir y colgar son **el mismo código** en los dos.
   el contexto + `REGLAS_TEXTO_A_VOZ` al FINAL (sin eso Haiku narraba sus
   deducciones: "hoy es lunes, así que mañana es…").
 - **Costos**: IA = tokens de Claude (`costoClaudeUsd`); telefonía = Telnyx sin
-  streaming + Relay $0.05/min + STT + voz Ultra por carácter (`costoRelayUsd`,
-  conservador hasta ver una factura). Viajan en los campos de siempre, más
+  streaming + Relay $0.05/min por segundo, que YA incluye voz y reconocimiento, +
+  limpieza de ruido $0.003 por minuto completo (`costoRelayUsd`; confirmado con los
+  recibos del 29-dic-2026). Falta recibo de las salientes. Viajan en los campos de siempre, más
   `motorVoz`, `modeloIa` y `caracteresTts`.
 - Env: `ANTHROPIC_API_KEY` (obligatoria para este motor), opcionales
   `VOZ_RELAY_MODELO`, `VOZ_RELAY_STT` (`deepgram/nova-3` = plan B),

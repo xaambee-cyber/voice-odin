@@ -57,12 +57,10 @@ export declare function configRelay(opts: {
 export declare function intentosSupresion(env?: Record<string, string | undefined>): Record<string, unknown>[];
 export declare const TARIFA_RELAY_USD: {
     readonly relayPorMinuto: 0.05;
-    readonly ttsUltraPorCaracter: 0.000032;
-    readonly sttPorMinuto: 0.0074;
     /** Limpieza de la voz del cliente (ai-coustics), si quedó encendida. */
     readonly supresionPorMinuto: 0.003;
 };
-export declare function costoRelayUsd(segundos: number, caracteresTts: number, supresion?: boolean): number;
+export declare function costoRelayUsd(segundos: number, supresion?: boolean): number;
 /**
  * Limpia lo que el modelo escribe antes de mandarlo al TTS: markdown, emojis y
  * acotaciones entre corchetes se leerían en voz alta ("asterisco asterisco").
